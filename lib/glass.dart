@@ -76,14 +76,18 @@ class Glass extends StatelessWidget {
   }
 }
 
-/// AppBar flexibleSpace: full-bleed blurred bar with a hairline bottom highlight.
+/// AppBar flexibleSpace: full-bleed bar with a hairline bottom highlight.
+/// No backdrop blur: at 92% opacity it barely showed, and blurring the whole screen behind every app bar on
+/// each scrolling frame was a large part of the grid's stutter and GPU memory.
 class GlassBar extends StatelessWidget {
   const GlassBar({super.key});
   @override
-  Widget build(BuildContext context) => Glass(
+  Widget build(BuildContext context) => DecoratedBox(
         // Mostly opaque: rows scrolled under the bar must not show through as ghost chips.
-        fill: Theme.of(context).colorScheme.surface.withValues(alpha: 0.92),
-        border: Border(bottom: BorderSide(color: glassEdge(context), width: 1)),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.92),
+          border: Border(bottom: BorderSide(color: glassEdge(context), width: 1)),
+        ),
         child: const SizedBox.expand(),
       );
 }
