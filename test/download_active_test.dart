@@ -12,4 +12,13 @@ void main() {
     await expectLater(Downloader.tracking('b', () async => throw StateError('x')), throwsStateError);
     expect(Downloader.active.value, isEmpty);
   });
+
+  test('download all marks its post until it ends, even when it fails', () async {
+    await Downloader.bulkFor('p1', () async {
+      expect(Downloader.bulk.value, {'p1'});
+    });
+    expect(Downloader.bulk.value, isEmpty);
+    await expectLater(Downloader.bulkFor('p2', () async => throw StateError('x')), throwsStateError);
+    expect(Downloader.bulk.value, isEmpty);
+  });
 }
