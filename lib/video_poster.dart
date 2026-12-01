@@ -93,6 +93,8 @@ class VideoPoster {
   static const maxRunning = 2;
 
   static final _done = <String, Future<File?>>{};
+  /// Asked for, but the tile left before its turn came, so nothing was tried.
+  static final _skipped = <String>{};
   static int _running = 0;
   static final _waiting = <Completer<void>>[];
 
@@ -124,9 +126,10 @@ class VideoPoster {
     if (f != null) return f;
     final made = _make(m, wanted);
     _done[key] = made;
-    // A tile that was gone before its turn may try again later; real failures are not retried this session.
+    // A tile that was gone before its turn may try again later; real failures (links tried and failed) are
+    // not retried this session, even when the tile was rebuilt meanwhile.
     made.then((r) {
-      if (r == null && wanted != null && !wanted()) _done.remove(key);
+      if (r == null && _skipped.remove(key)) _done.remove(key);
     });
     return made;
   }
@@ -142,8 +145,10 @@ class VideoPoster {
       _running++;
     }
     try {
-      if (wanted != null && !wanted()) return null;
-      if (NetGuard.paused) return null;
+      if ((wanted != null && !wanted()) || NetGuard.paused) {
+        _skipped.add(m.url);
+        return null;
+      }
       for (final src in await sources(m)) {
         final bytes = await fetch(src).catchError((_) => null);
         if (bytes == null) {
@@ -188,6 +193,7 @@ class VideoPoster {
   @visibleForTesting
   static void debugReset() {
     _done.clear();
+    _skipped.clear();
     _needed.clear();
     _fromViewer.clear();
     _dead.clear();
