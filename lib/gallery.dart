@@ -1072,7 +1072,8 @@ class _Header extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(_Header o) => o.label != label || o.count != count || o.cs != cs;
   @override
   Widget build(BuildContext context, double shrink, bool overlaps) => Container(
-        color: cs.surface.withValues(alpha: 0.55),
+        // Opaque: a framed block's own header line scrolls under this one and must not show through.
+        color: cs.surface,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerLeft,
         child: Row(children: [
