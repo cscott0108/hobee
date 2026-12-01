@@ -60,4 +60,23 @@ void main() {
     await RemovedMedia.load();
     expect(RemovedMedia.has('live9'), isFalse);
   });
+
+  test('found while scrolled down: saved at once, but the tile stays until release; your own moves apply at once', () async {
+    var away = true;
+    RemovedMedia.holdAuto = () => away;
+    final gone = post('rem5', self: '[deleted]');
+    RemovedMedia.refused(gone);
+    expect(RemovedMedia.has('rem5'), isTrue, reason: 'the menu already offers Restore');
+    expect(RemovedMedia.shown(gone).media, isNotEmpty, reason: 'the grid does not shift while you look at it');
+    final mine = post('live7');
+    RemovedMedia.manual(mine);
+    expect(RemovedMedia.shown(mine).media, isEmpty);
+    away = false;
+    RemovedMedia.release();
+    expect(RemovedMedia.shown(gone).media, isEmpty);
+    await Future.delayed(const Duration(milliseconds: 100));
+    RemovedMedia.debugReset();
+    await RemovedMedia.load();
+    expect(RemovedMedia.has('rem5'), isTrue);
+  });
 }
