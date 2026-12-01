@@ -28,6 +28,19 @@ class Downloader {
   static void _setActive(String url, bool on) =>
       active.value = on ? {...active.value, url} : ({...active.value}..remove(url));
 
+  /// Posts whose "download all" is running: their download-all button spins, not the single one.
+  static final bulk = ValueNotifier<Set<String>>(const {});
+
+  /// Runs [job] with post [id] shown as downloading all, until it ends either way.
+  static Future<T> bulkFor<T>(String id, Future<T> Function() job) async {
+    bulk.value = {...bulk.value, id};
+    try {
+      return await job();
+    } finally {
+      bulk.value = {...bulk.value}..remove(id);
+    }
+  }
+
   /// Shows all of [urls] as downloading now (a "download all" queue), before each one's turn.
   static void queue(Iterable<String> urls) => active.value = {...active.value, ...urls};
 

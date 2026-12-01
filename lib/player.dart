@@ -115,12 +115,14 @@ String hostOf(String url) {
   return h.isEmpty ? 'the host' : h;
 }
 
-/// The status a host gives [url] (a one-byte request), or null when it doesn't answer. Only asked after the
-/// player failed, to say why.
+/// The status a host gives [url], or null when it doesn't answer. Only the answer's status is read; the
+/// connection closes before the body comes. Asked after the player failed, to say why, and to tell a dead
+/// video. No byte-range request: preview.redd.it answers one with "206 partial" for a deleted file (part of
+/// its "not found" picture), while a plain request gets the true 404.
 Future<int?> probeStatus(String url) async {
   if (isLocalPath(url)) return null;
   try {
-    final rq = http.Request('GET', Uri.parse(url))..headers.addAll({'User-Agent': Embeds.ua, 'Range': 'bytes=0-0'});
+    final rq = http.Request('GET', Uri.parse(url))..headers.addAll({'User-Agent': Embeds.ua});
     final r = await Embeds.client.send(rq).timeout(const Duration(seconds: 8));
     await r.stream.listen((_) {}).cancel();
     return r.statusCode;

@@ -157,9 +157,13 @@ class _ViewerState extends State<Viewer> {
     }
 
     Downloader.queue([for (final it in items) it.url]);
-    for (final it in items) {
-      await Downloader.tracking(it.url, () => one(it));
+    Future<void> each() async {
+      for (final it in items) {
+        await Downloader.tracking(it.url, () => one(it));
+      }
     }
+    // Download all: only its own button spins; the single one stays as it was.
+    await (all ? Downloader.bulkFor(e.post.id, each) : each());
     m.showSnackBar(SnackBar(content: Text('Saved $ok/${items.length} to ${saveTo.value == SaveTo.phone ? 'the phone gallery' : 'Hobees gallery'}')));
   }
 
@@ -228,8 +232,8 @@ class _ViewerState extends State<Viewer> {
               title: Text(e.post.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
               actions: widget.actions?.call(context, e) ?? [
                 ListenableBuilder(
-                  listenable: Listenable.merge([Downloaded.urls, Downloader.active]),
-                  builder: (_, _) => Downloader.active.value.contains(e.item.url)
+                  listenable: Listenable.merge([Downloaded.urls, Downloader.active, Downloader.bulk]),
+                  builder: (_, _) => Downloader.active.value.contains(e.item.url) && !Downloader.bulk.value.contains(e.post.id)
                       ? const IconButton(
                           key: Key('viewer-downloading'),
                           tooltip: 'Downloading',
@@ -245,8 +249,8 @@ class _ViewerState extends State<Viewer> {
                 ),
                 if (e.post.media.length > 1)
                   ValueListenableBuilder(
-                    valueListenable: Downloader.active,
-                    builder: (_, a, _) => e.post.media.any((x) => a.contains(x.url))
+                    valueListenable: Downloader.bulk,
+                    builder: (_, b, _) => b.contains(e.post.id)
                         ? const IconButton(
                             key: Key('viewer-downloading-all'),
                             tooltip: 'Downloading',

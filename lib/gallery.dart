@@ -161,6 +161,18 @@ class _GalleryScreenState extends State<GalleryScreen> {
   String? _matchKey;
   int _count = 0;
   bool _newWhileSearching = false;
+
+  // While you're scrolled down, what the background refresh saves waits instead of moving the grid under you:
+  // [_keep] holds the posts shown when the hold began (posts older than [_keepOldest] still join at the bottom),
+  // [_waiting] counts the new ones. Back at the top (or the pill), they all go in at once.
+  Set<String>? _keep;
+  int _keepOldest = 0, _countAtHold = 0, _waiting = 0;
+  // 'Hide gone images' as it was when you scrolled away (tiles found gone meanwhile leave at the top).
+  Set<String>? _goneSnap;
+  bool _goneHeld = false;
+  /// More than half a screen down: the pill shows and background changes wait.
+  bool _away = false;
+  bool _isAway() => _away;
   Follow? _searched; // the followed channel this search named, being checked for new posts
   String get _searchKey => '${Rel.queryText()}|${dateRange.value}';
   bool get _big => _count > Db.windowMin;
@@ -181,6 +193,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final a = TickerMode.valuesOf(context).enabled;
+    if (a) RemovedMedia.holdAuto = _isAway; // the grid on screen decides
     if (a && !_active) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -196,7 +209,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     currentSource.addListener(_switch);
     subSort.addListener(_switchSort);
     viewFilters.addListener(_rebuildSoon);
-    Dedupe.version.addListener(_rebuildSoon);
+    Dedupe.version.addListener(_dedupeChanged);
     videoFrameHashing.addListener(_rebuildSoon);
     originalShapeGrid.addListener(_shapeChanged);
     Following.version.addListener(_followingSaved);
@@ -206,8 +219,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
     Viewed.names.addListener(_viewedChanged);
     Viewed.hide.addListener(_viewedChanged);
     PerfLog.context = _perfContext;
+    RemovedMedia.holdAuto = _isAway;
     sc.addListener(() {
       if (sc.position.pixels > sc.position.maxScrollExtent - 1200) _more();
+      _awayChanged();
       _placeT?.cancel();
       _placeT = Timer(const Duration(milliseconds: 400), _savePlace);
     });
@@ -217,12 +232,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
   @override
   void dispose() {
     if (PerfLog.context == _perfContext) PerfLog.context = () => '';
+    if (RemovedMedia.holdAuto == _isAway) RemovedMedia.holdAuto = () => false;
     _retryT?.cancel();
     _placeT?.cancel();
     currentSource.removeListener(_switch);
     subSort.removeListener(_switchSort);
     viewFilters.removeListener(_rebuildSoon);
-    Dedupe.version.removeListener(_rebuildSoon);
+    Dedupe.version.removeListener(_dedupeChanged);
     videoFrameHashing.removeListener(_rebuildSoon);
     originalShapeGrid.removeListener(_shapeChanged);
     Following.version.removeListener(_followingSaved);
@@ -272,6 +288,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
       return;
     }
     _savePlace(); // the feed being left
+    _keep = _goneSnap = null;
+    _waiting = 0;
+    _goneHeld = false;
     final from = _kind(_loaded);
     _loaded = src;
     // Start the new feed at the top: an offset left from a long feed could sit past this one's end and keep
@@ -347,6 +366,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
         all = fresh = await Db.loadPage(src, limit: limit);
     }
     if (!mounted || src != effectiveSource()) return;
+    final keep = _keep;
+    if (keep != null) {
+      final n0 = all.length;
+      all = [for (final p in all) if (keep.contains(p.id) || p.created < _keepOldest) p];
+      if (n0 != all.length) _waiting = max(_waiting, n - _countAtHold);
+    }
     _matchKey = key;
     _all = all;
     _allSrc = src;
@@ -375,6 +400,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Timer? _goneT;
   void _goneChanged() {
     if (!hideGone.value) return;
+    if (_goneSnap != null) {
+      _goneHeld = true; // scrolled down: these tiles leave once you're back at the top
+      return;
+    }
     _goneT ??= Timer(const Duration(milliseconds: 700), () { _goneT = null; _anchor = true; _rebuild(); });
   }
 
@@ -406,9 +435,73 @@ class _GalleryScreenState extends State<GalleryScreen> {
       _folT = null;
       if (!mounted || !isFollowing(effectiveSource())) return;
       if (_dbLoading) return _followingSaved(); // a chunk is loading: reload after it, not over it
+      if (_away) {
+        _hold();
+        _countWaiting();
+        return;
+      }
       _anchor = true;
       _fromDb();
     });
+  }
+
+  /// Duplicate grouping changed: refilter, keeping the tile you're looking at in place.
+  void _dedupeChanged() {
+    _anchor = true;
+    _rebuildSoon();
+  }
+
+  void _hold() {
+    if (_keep != null || _all.isEmpty) return;
+    _keep = {for (final p in _all) p.id};
+    _keepOldest = _all.map((p) => p.created).reduce(min);
+    _countAtHold = _count;
+    _gridLog('held_new');
+  }
+
+  Future<void> _countWaiting() async {
+    final src = effectiveSource();
+    final n = await Db.count(src);
+    if (!mounted || src != effectiveSource() || _keep == null) return;
+    final w = max(0, n - _countAtHold);
+    if (w != _waiting) setState(() => _waiting = w);
+  }
+
+  /// Scrolled more than half a screen down, or back: the pill and the holds follow. At the very top, whatever
+  /// waited goes in.
+  void _awayChanged() {
+    if (!sc.hasClients) return;
+    final far = sc.offset > sc.position.viewportDimension / 2;
+    if (far != _away) {
+      setState(() => _away = far);
+      if (far) _goneSnap = Set.of(MediaCheck.gone.value);
+    }
+    if (sc.offset <= 40) _release();
+  }
+
+  /// Back at the top: what the refresh saved, the tiles found gone and the posts moved to text go in now.
+  void _release() {
+    final kept = _keep != null, gone = _goneHeld || _goneSnap != null;
+    _keep = _goneSnap = null;
+    _goneHeld = false;
+    if (_waiting != 0) setState(() => _waiting = 0);
+    RemovedMedia.release();
+    if (kept) {
+      _gridLog('release');
+      _fromDb();
+    } else if (gone) {
+      _rebuild();
+    }
+  }
+
+  void _toTop() {
+    if (!sc.hasClients) return;
+    // A long way down: jump (an animation through thousands of tiles would load them all).
+    if (sc.offset > sc.position.viewportDimension * 4) {
+      sc.jumpTo(0);
+    } else {
+      sc.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    }
   }
 
   void _shapeChanged() {
@@ -448,7 +541,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       return;
     }
     final old = entries;
-    final g = hideGone.value ? MediaCheck.gone.value : const <String>{};
+    final g = hideGone.value ? (_goneSnap ?? MediaCheck.gone.value) : const <String>{};
     var shown = filterAndCount(_all);
     if (g.isNotEmpty) shown = shown.where((p) => !g.contains(p.id)).toList();
     _shown = shown.length;
@@ -502,6 +595,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Future<void> _refreshTop() async {
     try {
       await Api.fetchMore(effectiveSource(), fromStart: true);
+      if (!mounted) return;
+      if (_away) {
+        // Refreshed from the menu while scrolled down: the new posts wait for the pill or the top.
+        _hold();
+        await _countWaiting();
+        return;
+      }
       await _fromDb();
     } catch (e) {
       if (mounted) setState(() => error = 'Refresh failed: ${'$e'.replaceFirst('Exception: ', '')}');
@@ -715,7 +815,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBody: true,
-      body: RefreshIndicator(
+      body: Stack(children: [
+        RefreshIndicator(
         onRefresh: () {
           // Pulling down on a Following list checks every entry, not just the ones due.
           if (isFollowing(effectiveSource())) Following.forceFull(effectiveSource());
@@ -743,7 +844,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
             tooltip: 'More', icon: const Icon(Icons.more_vert),
             onPressed: () => showActionsSheet(context,
                 onRefresh: _refreshTop,
-                onTop: () => sc.hasClients ? sc.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut) : null,
+                onTop: _toTop,
                 onRandom: () {
                   if (entries.isEmpty) return;
                   final i = Random().nextInt(entries.length);
@@ -917,6 +1018,44 @@ class _GalleryScreenState extends State<GalleryScreen> {
         ),
         ),
       ),
+        if (_away || _waiting > 0)
+          Positioned(
+            right: 14,
+            bottom: MediaQuery.paddingOf(context).bottom + 14,
+            child: TopPill(waiting: _waiting, onTap: _toTop),
+          ),
+      ]),
+    );
+  }
+}
+
+/// Floating over a scrolled-down grid: an up arrow back to the top, or "12 new posts" once new ones wait there.
+class TopPill extends StatelessWidget {
+  final int waiting;
+  final VoidCallback onTap;
+  const TopPill({super.key, required this.waiting, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: waiting > 0 ? cs.primary : cs.surfaceContainerHigh.withValues(alpha: 0.92),
+      elevation: 4,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: Key(waiting > 0 ? 'new-posts' : 'jump-top'),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: waiting > 0 ? 14 : 10, vertical: 10),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.arrow_upward_rounded, size: 20, color: waiting > 0 ? cs.onPrimary : cs.onSurface),
+            if (waiting > 0) ...[
+              const SizedBox(width: 6),
+              Text('$waiting new post${waiting == 1 ? '' : 's'}', style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w600)),
+            ],
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -933,7 +1072,8 @@ class _Header extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(_Header o) => o.label != label || o.count != count || o.cs != cs;
   @override
   Widget build(BuildContext context, double shrink, bool overlaps) => Container(
-        color: cs.surface.withValues(alpha: 0.55),
+        // Opaque: a framed block's own header line scrolls under this one and must not show through.
+        color: cs.surface,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerLeft,
         child: Row(children: [

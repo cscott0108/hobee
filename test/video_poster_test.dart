@@ -61,6 +61,29 @@ void main() {
     expect(await VideoPoster.of(MediaItem(MediaType.video, 'https://i.imgur.com/x.mp4', '')), isNull);
   });
 
+  test('links that failed are not tried again when the tile is rebuilt; a tile that left before its turn is', () async {
+    var asked = 0;
+    VideoPoster.fetch = (_) async {
+      asked++;
+      return null;
+    };
+    VideoPoster.frame = (_) async => null;
+    final m = MediaItem(MediaType.video, 'https://i.imgur.com/y.mp4', '');
+    var here = true;
+    final first = VideoPoster.of(m, wanted: () => here);
+    here = false; // the grid reloaded: this tile went away, a new one asks again
+    expect(await first, isNull);
+    await Future<void>.delayed(Duration.zero);
+    expect(await VideoPoster.of(m, wanted: () => true), isNull);
+    expect(asked, greaterThan(0), reason: 'the first tile left before anything was tried, so the second one tries');
+    await Future<void>.delayed(Duration.zero);
+    final tried = asked;
+    expect(await VideoPoster.of(m, wanted: () => false), isNull);
+    await Future<void>.delayed(Duration.zero);
+    expect(await VideoPoster.of(m, wanted: () => true), isNull);
+    expect(asked, tried, reason: 'failed links are not fetched again this session');
+  });
+
   test('a video that plays in the viewer gives its tile a frame when the other ways failed', () async {
     VideoPoster.fetch = (_) async => null;
     VideoPoster.frame = (_) async => null;

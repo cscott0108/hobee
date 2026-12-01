@@ -244,13 +244,18 @@ class NetGuard {
         net.handle == _sp?.getInt('netTrustedHandle');
     if (_once != null && !_once!.same(net)) _once = null; // left the network: "Use once" ends
     if (_mobileOnce != null && !_mobileOnce!.same(net)) _mobileOnce = null;
-    current.value = net;
-    debugPrint('net: ${net?.type.name} handle=${net?.handle} vpn=${net?.vpn} mobile=${onMobileData.value}');
+    // Android reports Wi-Fi signal changes every few seconds: only a different network counts.
+    final old = current.value;
+    final changed = old == null || net == null ? old != net : !(old.same(net) && old.vpn == net.vpn);
+    if (changed) {
+      current.value = net;
+      debugPrint('net: ${net?.type.name} handle=${net?.handle} vpn=${net?.vpn} mobile=${onMobileData.value}');
+    }
     final d = decide(
         on: enabled.value, net: net, trustedNets: trusted.value, onUntrusted: untrusted.value, mobileOk: mobileData.value, vpnOk: vpnSafe.value, once: _once, mobileOnce: _mobileOnce,
         hiddenOnTrusted: hidden);
     if (enabled.value && net != null && net.type == NetType.wifi && trusted.value.any((t) => t.matches(net))) {
-      await _sp?.setInt('netTrustedHandle', net.handle ?? -1); // for the background refresh (see [backgroundAllowed])
+      if (_sp?.getInt('netTrustedHandle') != (net.handle ?? -1)) await _sp?.setInt('netTrustedHandle', net.handle ?? -1); // for the background refresh (see [backgroundAllowed])
     }
     if (d == NetDecision.mobileData) {
       if (!onMobileData.value || decision.value != d) {

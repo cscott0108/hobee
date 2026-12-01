@@ -11,11 +11,24 @@ import 'models.dart';
 class RemovedMedia {
   static final _ids = <String>{};
 
+  /// Found automatically while you're scrolled down the grid: saved, but the tiles leave once you're back at
+  /// the top ([release]), so the grid doesn't shift under you. Your own moves apply at once.
+  static final _held = <String>{};
+  static bool Function() holdAuto = () => false;
+
   /// Bumps (at most a few times a second) when posts move to text, so the grid refilters.
   static final version = ValueNotifier<int>(0);
   static Timer? _bump;
 
-  static bool has(String id) => _ids.contains(id);
+  static bool has(String id) => _ids.contains(id) || _held.contains(id);
+
+  /// Back at the top: the held posts move to text now.
+  static void release() {
+    if (_held.isEmpty) return;
+    _ids.addAll(_held);
+    _held.clear();
+    _changed();
+  }
 
   static Future<void> load() async {
     final rows = await (await Db.db).query('media_gone', columns: ['id']);
@@ -26,7 +39,7 @@ class RemovedMedia {
 
   /// [p]'s media failed with a refused / deleted answer everywhere. Moves it to text if Reddit marks it removed.
   static void refused(Post p) {
-    if (isRemoved(p)) _add(p.id);
+    if (isRemoved(p)) _add(p.id, auto: true);
   }
 
   /// You said [p]'s media is gone (long press or the viewer's menu): moves to text whatever Reddit says.
@@ -34,15 +47,21 @@ class RemovedMedia {
 
   /// Back to the grid (undo, or 'Restore media' on a text post).
   static void restore(String id) {
-    if (!_ids.remove(id)) return;
+    final held = _held.remove(id);
+    if (!_ids.remove(id) && !held) return;
     unawaited(Db.db.then((d) => d.delete('media_gone', where: 'id=?', whereArgs: [id])).catchError((_) => 0));
     _changed();
   }
 
-  static void _add(String id) {
-    if (!_ids.add(id)) return;
+  static void _add(String id, {bool auto = false}) {
+    if (_ids.contains(id)) return;
+    final hold = auto && holdAuto();
+    if (hold && !_held.add(id)) return;
+    if (!hold) _held.remove(id);
     unawaited(Db.db.then((d) => d.insert('media_gone', {'id': id, 'at': DateTime.now().millisecondsSinceEpoch},
         conflictAlgorithm: ConflictAlgorithm.replace)).catchError((_) => 0));
+    if (hold) return;
+    _ids.add(id);
     _changed();
   }
 
@@ -70,6 +89,8 @@ class RemovedMedia {
   @visibleForTesting
   static void debugReset() {
     _ids.clear();
+    _held.clear();
+    holdAuto = () => false;
     _bump?.cancel();
     _bump = null;
   }
