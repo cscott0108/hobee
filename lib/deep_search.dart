@@ -16,6 +16,7 @@ import 'models.dart';
 import 'viewer.dart';
 import 'sub_search.dart';
 import 'sub_users.dart';
+import 'shared_link.dart';
 
 /// Deep Search tab: archive lookup of a user's older and deleted posts. Works without login.
 class DeepSearchScreen extends StatefulWidget {
@@ -216,7 +217,13 @@ class _DeepSearchScreenState extends State<DeepSearchScreen> {
       key: const ValueKey('form'),
       extendBodyBehindAppBar: true,
       backgroundColor: Colors.transparent,
-      appBar: AppBar(flexibleSpace: const GlassBar(), title: const Text('Deep Search', style: TextStyle(fontWeight: FontWeight.bold))),
+      appBar: AppBar(
+        flexibleSpace: const GlassBar(),
+        title: const Text('Deep Search', style: TextStyle(fontWeight: FontWeight.bold)),
+        actions: [
+          IconButton(key: const Key('open-link'), icon: const Icon(Icons.link), tooltip: 'Open a Reddit link', onPressed: () => showOpenLinkDialog(context)),
+        ],
+      ),
       body: ListView(padding: bodyPadding(context), children: [
         SegmentedButton<int>(
           showSelectedIcon: false,
