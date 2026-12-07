@@ -107,6 +107,21 @@ class MainActivity : FlutterFragmentActivity(), SensorEventListener {
         }
     }
 
+    // A link shared to Hobees (through ShareActivity), until Dart takes it on start or resume.
+    private var shared: String? = null
+
+    private fun keepShared(i: Intent?) {
+        if (i == null || i.action != Intent.ACTION_SEND) return
+        // Reopened from recents: the share was already handled when it first came in.
+        if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        shared = i.getStringExtra(Intent.EXTRA_TEXT)?.take(2000)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        keepShared(intent)
+    }
+
     private fun hide(why: String) {
         hidden = true
         // Straight to the background; Dart locks the app (when the lock is on) at the same moment.
@@ -116,6 +131,15 @@ class MainActivity : FlutterFragmentActivity(), SensorEventListener {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        keepShared(intent)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hobee/share").setMethodCallHandler { call, result ->
+            if (call.method == "take") {
+                result.success(shared)
+                shared = null
+            } else {
+                result.notImplemented()
+            }
+        }
         hideChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hobee/hide").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {

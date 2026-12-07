@@ -664,6 +664,15 @@ class Archive {
       }),
       retry429: true);
 
+  /// One post by id from Arctic Shift (a shared or pasted link), null when the archive doesn't have it.
+  static Future<Post?> postById(String id) async {
+    final rows = await _getJsonList(Uri.https('arctic-shift.photon-reddit.com', '/api/posts/ids', {'ids': id}), retry429: true);
+    for (final r in rows) {
+      if ('${r['id']}' == id) return Post.fromJson(r);
+    }
+    return null;
+  }
+
   /// A user's recent posts from Arctic Shift (one page). Used for suggestion previews.
   static Future<List<Map<String, dynamic>>> userPosts(String name, {int limit = 60}) => _getJsonList(
       Uri.https('arctic-shift.photon-reddit.com', '/api/posts/search', {'author': name, 'limit': '$limit', 'sort': 'desc'}),

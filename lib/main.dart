@@ -41,6 +41,7 @@ import 'reddit_session.dart';
 import 'reddit_login.dart';
 import 'downloaded.dart';
 import 'removed_media.dart';
+import 'shared_link.dart';
 
 const accent = Color(0xFFE53935);
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
@@ -118,6 +119,9 @@ Future<void> _main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) => Timer(const Duration(seconds: 2), () => sp.setBool('booting', false)));
   AppLifecycleListener(onPause: () => sp.setBool('booting', false), onDetach: () => sp.setBool('booting', false));
   AppLifecycleListener(onPause: AppLock.paused, onResume: AppLock.resumed);
+  // A link shared to Hobees: read after the app lock had its say on start or resume, so it waits behind it.
+  WidgetsBinding.instance.addPostFrameCallback((_) => SharedLinks.check());
+  AppLifecycleListener(onResume: SharedLinks.check);
   // Older saved posts get their user/subreddit lookup columns once the app is up (a few seconds of work, in
   // small chunks, the first time after the update).
   Timer(const Duration(seconds: 5), () => _safe('channels', () => Db.backfillChannels()));
@@ -170,6 +174,7 @@ class HobeeApp extends StatelessWidget {
         builder: (_, m, _) => MaterialApp(
           title: 'Hobees',
           scaffoldMessengerKey: messengerKey,
+          navigatorKey: navKey,
           debugShowCheckedModeBanner: false,
           theme: _theme(Brightness.light),
           darkTheme: _theme(Brightness.dark),

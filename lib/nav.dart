@@ -37,6 +37,8 @@ bool backToPrev() {
 /// Called right before leaving subreddit results for a profile (saves and clears post filters).
 void Function(String user)? onLeaveSub;
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
+/// The app's navigator, for opening a shared link from outside any page.
+final navKey = GlobalKey<NavigatorState>();
 
 /// A bottom message with an Undo that closes by itself after [duration]. One with an action button would
 /// otherwise stay on screen until it's tapped or swiped away.
