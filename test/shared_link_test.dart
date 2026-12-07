@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/app_lock.dart';
 import 'package:hobee/shared_link.dart';
+import 'package:hobee/space.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -84,10 +85,11 @@ void main() {
       expect(opened, hasLength(1)); // only once
     });
 
-    test('the panic profile drops shared links', () {
-      SharedLinks.profile = () => 1;
+    test('the panic profile opens shared links too', () {
+      Space.open(1);
+      addTearDown(Space.debugReset);
       SharedLinks.handle('https://www.reddit.com/u/some_one');
-      expect(opened, isEmpty);
+      expect(opened, [const RedditLink(user: 'some_one')]);
     });
 
     test('check takes the shared text once', () async {
