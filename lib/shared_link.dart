@@ -21,7 +21,7 @@ class RedditLink {
   const RedditLink({this.post, this.user, this.sub, this.short});
 
   @override
-  bool operator ==(Object o) => o is RedditLink && o.post == post && o.user == user && o.sub == sub && o.short == short;
+  bool operator ==(Object other) => other is RedditLink && other.post == post && other.user == user && other.sub == sub && other.short == short;
   @override
   int get hashCode => Object.hash(post, user, sub, short);
   @override
