@@ -7,7 +7,6 @@ import 'archive.dart';
 import 'find_ui.dart' show openPost;
 import 'models.dart';
 import 'nav.dart';
-import 'space.dart';
 import 'sub_search.dart' show validSub;
 import 'sub_users.dart';
 
@@ -77,9 +76,8 @@ RedditLink? _post(String id, RedditLink? where) {
 
 /// Links shared to Hobees (Reddit's Share → Hobees) and pasted into Open link.
 ///
-/// A shared link waits behind the lock: it opens only once the app lock (or the start-up PIN) is passed. The
-/// panic profile never opens one, so whoever watched the panic PIN go in can't see what was shared; a switch
-/// between profiles restarts the app, which drops it as well.
+/// A shared link waits behind the lock: it opens only once the app lock (or the start-up PIN) is passed, in
+/// whichever profile is open (the panic profile too). A switch between profiles restarts the app, which drops it.
 class SharedLinks {
   static const _ch = MethodChannel('hobee/share');
 
@@ -87,8 +85,6 @@ class SharedLinks {
   static Future<String?> Function() take = _take;
   /// Opens a link (replaceable in tests).
   static Future<void> Function(RedditLink l) open = _open;
-  /// The open profile (replaceable in tests).
-  static int Function() profile = () => Space.id;
   static http.Client Function() client = http.Client.new;
 
   static RedditLink? _pending;
@@ -108,7 +104,6 @@ class SharedLinks {
   }
 
   static void handle(String text) {
-    if (profile() != 0) return;
     final l = parseRedditLink(text);
     if (l == null) {
       _say('Hobees can only open Reddit links');
@@ -201,7 +196,6 @@ class SharedLinks {
     _pending = null;
     take = _take;
     open = _open;
-    profile = () => Space.id;
     client = http.Client.new;
   }
 }
