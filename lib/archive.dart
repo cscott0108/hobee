@@ -829,6 +829,8 @@ class MediaCheck {
   @visibleForTesting
   static Future<String?> Function(String url) wayback = _wayback;
   @visibleForTesting
+  static Future<String?> Function(String url) waybackIndex = _waybackIndex;
+  @visibleForTesting
   static int retries = 1;
   @visibleForTesting
   static void reset() { _inflight.clear(); gone.value = const {}; _active = 0; _waiters.clear(); }
@@ -953,13 +955,56 @@ class MediaCheck {
     if (ok == null && unsure != null) return unsure;
     if (ok == null && cands.isEmpty) return key.startsWith('http') ? key : null;
     // Wayback: try the original upload first, then the preview it was resized from.
-    for (final w in {if (item.url.startsWith('http')) item.url, if (key.startsWith('http')) key, ?item.preview}) {
+    final origs = {if (item.url.startsWith('http')) item.url, if (key.startsWith('http')) key, ?item.preview};
+    for (final w in origs) {
       if (ok != null) break;
       ok = await wayback(w);
+    }
+    // Then any other saved copy of the same file (another preview size or signature), from its index.
+    if (ok == null) {
+      final found = await Future.wait(indexFiles(origs).map(waybackIndex));
+      ok = found.nonNulls.firstOrNull;
     }
     if (ok == null) debugPrint('hobee: media gone for ${post.id} (${cands.length} candidates tried)');
     await writeCache(_cacheKey(key), ok ?? '');
     return ok;
+  }
+
+  /// Pure: the picture files worth looking up in the Wayback index, without their query string (at most 2). Only
+  /// picture files: the index matches by prefix, so a bare page address would match unrelated things.
+  @visibleForTesting
+  static List<String> indexFiles(Iterable<String> urls) => {
+        for (final u in urls)
+          for (final b in [originalOf(u), unesc(u)])
+            if (RegExp(r'^https?://[^/?]+/[^?]+\.(jpe?g|png|gif|webp)(\?|$)', caseSensitive: false).hasMatch(b)) b.split('?').first,
+      }.take(2).toList();
+
+  static Future<String?> _waybackIndex(String file) async {
+    try {
+      final r = await http.get(Uri.https('web.archive.org', '/cdx/search/cdx', {
+        'url': file.replaceFirst(RegExp(r'^https?://'), ''),
+        'matchType': 'prefix',
+        'filter': ['statuscode:200', 'mimetype:image/.*'],
+        'output': 'json',
+        'fl': 'timestamp,original',
+        'limit': '-5',
+      }), headers: {'User-Agent': _ua}).timeout(const Duration(seconds: 8));
+      return r.statusCode == 200 ? fromWaybackIndex(r.body, file) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Pure: the newest saved copy of [file] in an index reply ([header, [timestamp, original], …]), or null.
+  @visibleForTesting
+  static String? fromWaybackIndex(String body, String file) {
+    String path(String u) => u.split('?').first.replaceFirst(RegExp(r'^https?://'), '').replaceFirst(':80/', '/');
+    try {
+      for (final r in (jsonDecode(body) as List).skip(1).toList().reversed) {
+        if (path('${r[1]}') == path(file)) return 'https://web.archive.org/web/${r[0]}id_/${r[1]}';
+      }
+    } catch (_) {}
+    return null;
   }
 
   static List<String> _previews(Map d) {

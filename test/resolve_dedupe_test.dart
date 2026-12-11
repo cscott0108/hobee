@@ -38,6 +38,7 @@ void main() {
     MediaCheck.readCache = (k) async => cache[k];
     MediaCheck.writeCache = (k, v) async => cache[k] = v;
     MediaCheck.wayback = (_) async => null;
+    MediaCheck.waybackIndex = (_) async => null;
   });
 
   test('deleted preview that answers 206 to a Range request is not trusted (the v1.3.6 bug)', () async {
@@ -65,6 +66,24 @@ void main() {
     MediaCheck.wayback = (u) async => u.contains('i.redd.it') ? 'https://web.archive.org/web/1id_/$u' : null;
     final p = post('a3', img('waybackonly1'));
     expect(await MediaCheck.resolve(p, p.media.first), startsWith('https://web.archive.org/'));
+  });
+
+  test('when the exact address was never archived, another saved copy of the same file is used', () async {
+    MediaCheck.client = () => MockClient((rq) async => http.Response('', 404));
+    MediaCheck.waybackIndex = (u) async => u == 'https://preview.redd.it/waybackindex.jpeg' ? 'https://web.archive.org/web/2id_/$u' : null;
+    final p = post('a5', img('waybackindex'));
+    expect(await MediaCheck.resolve(p, p.media.first), 'https://web.archive.org/web/2id_/https://preview.redd.it/waybackindex.jpeg');
+  });
+
+  test('wayback index: picture files only, and only copies of that very file', () {
+    expect(MediaCheck.indexFiles(['https://preview.redd.it/abcdefghij12.jpg?width=640&amp;s=x']),
+        ['https://i.redd.it/abcdefghij12.jpg', 'https://preview.redd.it/abcdefghij12.jpg']);
+    expect(MediaCheck.indexFiles(['https://imgur.com/a/abc', 'https://example.com/']), isEmpty);
+    const body = '[["timestamp","original"],["20240101000000","https://preview.redd.it/a.jpg?width=640"],'
+        '["20250202000000","http://preview.redd.it:80/a.jpg?x=1"],["20260202000000","https://preview.redd.it/a.jpg.html"]]';
+    expect(MediaCheck.fromWaybackIndex(body, 'https://preview.redd.it/a.jpg'),
+        'https://web.archive.org/web/20250202000000id_/http://preview.redd.it:80/a.jpg?x=1');
+    expect(MediaCheck.fromWaybackIndex('not json', 'https://preview.redd.it/a.jpg'), isNull);
   });
 
   test('forget lets a retry check again', () async {
