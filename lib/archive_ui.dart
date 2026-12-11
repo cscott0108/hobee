@@ -81,10 +81,8 @@ class _ArchiveImageState extends State<ArchiveImage> {
         if (s.hasError) return GestureDetector(onTap: _recheck, child: _box(context, const Icon(Icons.refresh)));
         if (s.connectionState != ConnectionState.done) return _box(context, null);
         if (s.data == null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            MediaCheck.markGone(widget.post.id);
-            RemovedMedia.refused(widget.post); // a removed post moves to text
-          });
+          // No copy anywhere, the Wayback Machine included (only on a clear 404/410): the post moves to text.
+          WidgetsBinding.instance.addPostFrameCallback((_) => RemovedMedia.deleted(widget.post));
         }
         return s.data == null ? GestureDetector(onTap: _recheck, child: const MediaGone()) : _img(s.data!);
       },

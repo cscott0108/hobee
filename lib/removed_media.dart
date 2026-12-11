@@ -5,9 +5,10 @@ import 'archive.dart' show isRemoved, MediaCheck;
 import 'db.dart';
 import 'models.dart';
 
-/// Posts Reddit marks removed (author or text [deleted] / [removed]) whose media the host refused or deleted
-/// (401/403/404/410). The post itself still exists, so it moves to the text posts with a "media removed" note
-/// instead of a broken tile. Only removed posts count: a live post's 403 may just be a blocked host.
+/// Posts whose media is gone: Reddit marks them removed (author or text [deleted] / [removed]) and the host
+/// refused or deleted their media (401/403/404/410), or the host deleted it (404/410 everywhere) whatever Reddit
+/// says. The post itself still exists, so it moves to the text posts with a "media removed" note instead of a
+/// broken tile. A live post's 403 alone doesn't count: that may just be a blocked host.
 class RemovedMedia {
   static final _ids = <String>{};
 
@@ -42,6 +43,13 @@ class RemovedMedia {
     if (isRemoved(p)) _add(p.id, auto: true);
   }
 
+  /// Every link of [p]'s picture answered deleted (404/410): it counts as gone ('Hide gone images') and the post
+  /// moves to text, also when Reddit doesn't mark it removed (spam posts' pictures are deleted within hours).
+  static void deleted(Post p) {
+    MediaCheck.markGone(p.id);
+    _add(p.id, auto: true);
+  }
+
   /// You said [p]'s media is gone (long press or the viewer's menu): moves to text whatever Reddit says.
   static void manual(Post p) => _add(p.id);
 
@@ -73,12 +81,12 @@ class RemovedMedia {
   }
 
   /// Every link of [p]'s media answered [code] (403 refused, 404/410 deleted): a removed post moves to text,
-  /// any other post counts as gone ('Hide gone images') only when deleted, since a 403 can be a blocked host.
+  /// any other post only when deleted, since a 403 can be a blocked host.
   static void dead(Post p, int code) {
     if (isRemoved(p)) {
       refused(p);
     } else if (code == 404 || code == 410) {
-      MediaCheck.markGone(p.id);
+      deleted(p);
     }
   }
 

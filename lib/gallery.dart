@@ -942,7 +942,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
                               label: e.post.title,
                               video: e.item.type == MediaType.image ? null : e.item,
                               // A video whose thumbnail is gone may still play: only pictures count as gone here.
-                              onGone: e.index == 0 && e.item.type == MediaType.image ? () => MediaCheck.markGone(e.post.id) : null,
+                              // Deleted everywhere (404/410): the post moves to the text posts, like a removed one.
+                              onGone: e.index == 0 && e.item.type == MediaType.image ? () => RemovedMedia.deleted(e.post) : null,
                               // A removed post whose media is refused or deleted moves to the text posts.
                               // A video first tries a frame and a check of the video itself (onDead).
                               onRefused: e.index == 0 && e.item.type == MediaType.image ? () => RemovedMedia.refused(e.post) : null,
