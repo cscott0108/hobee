@@ -75,6 +75,41 @@ void main() {
     expect(await MediaCheck.resolve(p, p.media.first), 'https://web.archive.org/web/2id_/https://preview.redd.it/waybackindex.jpeg');
   });
 
+  test('Wayback outage: not remembered as gone, and found once it answers again', () async {
+    MediaCheck.client = () => MockClient((rq) async => http.Response('', 404));
+    final p = post('a6', img('waybackdown1'));
+    for (final index in [false, true]) {
+      MediaCheck.wayback = (_) async => index ? null : throw const WaybackDown();
+      MediaCheck.waybackIndex = (_) async => throw const WaybackDown();
+      await expectLater(MediaCheck.resolve(p, p.media.first), throwsA(isA<WaybackDown>()));
+      expect(cache, isEmpty);
+      expect(MediaCheck.gone.value, isEmpty);
+    }
+    MediaCheck.wayback = (u) async => 'https://web.archive.org/web/1id_/$u';
+    expect(await MediaCheck.resolve(p, p.media.first), startsWith('https://web.archive.org/'));
+  });
+
+  test('gone is remembered when Wayback answered; a gone saved by an older version is checked again', () async {
+    var probes = 0;
+    MediaCheck.client = () => MockClient((rq) async {
+          probes++;
+          return http.Response('', 404);
+        });
+    final p = post('a7', img('oldgoneentry'));
+    cache['v3|${p.media.first.full}'] = '';
+    expect(await MediaCheck.resolve(p, p.media.first), isNull);
+    expect(probes, greaterThan(0));
+    MediaCheck.reset();
+    probes = 0;
+    expect(await MediaCheck.resolve(p, p.media.first), isNull);
+    expect(probes, 0);
+  });
+
+  test('wayback: 429 and 5xx are no answer, 404 and 403 are', () {
+    expect([429, 500, 503].every(MediaCheck.waybackBusy), isTrue);
+    expect([200, 403, 404].any(MediaCheck.waybackBusy), isFalse);
+  });
+
   test('wayback index: picture files only, and only copies of that very file', () {
     expect(MediaCheck.indexFiles(['https://preview.redd.it/abcdefghij12.jpg?width=640&amp;s=x']),
         ['https://i.redd.it/abcdefghij12.jpg', 'https://preview.redd.it/abcdefghij12.jpg']);

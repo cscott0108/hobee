@@ -323,6 +323,8 @@ class _ViewerState extends State<Viewer> {
                   future: MediaCheck.resolve(widget.entries[i].post, it),
                   builder: (_, s) => s.connectionState != ConnectionState.done
                       ? _photo(it.full, it, goneId: gid)
+                      : s.hasError // the Wayback Machine is down: not known to be gone
+                          ? _photo(it.full, it)
                       : s.data == null
                           ? const MediaGone()
                           : _photo(s.data!, it, goneId: gid),

@@ -47,7 +47,7 @@ void main() {
       routes = {'https://i.redd.it/abcdefgh12345.jpeg': r};
       expect(await MediaCheck.resolve(p, p.media.first), 'https://i.redd.it/abcdefgh12345.jpeg');
     }
-    expect(cache.values.where((v) => v.isEmpty), isEmpty, reason: 'unsure results must not be cached as gone');
+    expect(cache.values.where((v) => v == 'gone'), isEmpty, reason: 'unsure results must not be cached as gone');
   });
 
   test('network error is unsure, not gone', () async {

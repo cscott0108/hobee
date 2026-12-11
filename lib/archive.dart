@@ -833,7 +833,7 @@ class MediaCheck {
   @visibleForTesting
   static int retries = 1;
   @visibleForTesting
-  static void reset() { _inflight.clear(); gone.value = const {}; _active = 0; _waiters.clear(); }
+  static void reset() { _inflight.clear(); _waybackDown = null; gone.value = const {}; _active = 0; _waiters.clear(); }
 
   /// Post ids whose first image turned out to be gone everywhere (used by 'Hide gone images').
   static final gone = ValueNotifier<Set<String>>(const {});
@@ -886,6 +886,7 @@ class MediaCheck {
   static Future<void> forget(Post post, MediaItem item, {bool thumb = false}) async {
     final k = _keyOf(post, item, thumb);
     _inflight.remove('$thumb|$k');
+    _waybackDown = null;
     await writeCache(_cacheKey(k), '?');
     gone.value = {...gone.value}..remove(post.id);
   }
@@ -897,7 +898,8 @@ class MediaCheck {
   }
 
   /// Returns a working URL, or null if the media is gone. [wanted] says whether the caller still cares (a tile
-  /// that scrolled off returns false so its queued check is skipped). Timeouts and skips are never cached, so the
+  /// that scrolled off returns false so its queued check is skipped). Fails with [WaybackDown] when no copy was
+  /// found but the Wayback Machine couldn't be asked. That, timeouts and skips are never cached, so the
   /// next time the tile shows up it simply checks again.
   static Future<String?> resolve(Post post, MediaItem item, {bool thumb = false, bool Function()? wanted}) {
     final k = _keyOf(post, item, thumb);
@@ -915,20 +917,25 @@ class MediaCheck {
       return u;
     }, onError: (Object e) {
       if (_inflight[id] == j) _inflight.remove(id);
+      if (e is WaybackDown) throw e;
       // Skipped (nobody's looking), timeout or unexpected error: not proof of anything. Hand back the raw URL
       // uncached; the next tile that shows this post checks again.
       return k.startsWith('http') ? k : (item.thumb.isNotEmpty ? item.thumb : null);
     });
+    j.future.ignore(); // a failure can come before a tile listens
     return j.future;
   }
 
   // v3: <=1.3.6 probed with a 1-byte Range request, which preview.redd.it answers with 206 even for deleted
   // images (a full GET is 404 + a grey placeholder), so dead previews were cached as working. Ignore those.
   static String _cacheKey(String k) => 'v3|$k';
+  static const _gone = 'gone';
 
   static Future<String?> _resolve(Post post, MediaItem item, String key) async {
     final cached = await readCache(_cacheKey(key));
-    if (cached != null && cached != '?') return cached.isEmpty ? null : cached;
+    // '' is how older versions saved gone, also when the Wayback Machine was down: check those again.
+    if (cached == _gone) return null;
+    if (cached != null && cached != '?' && cached.isNotEmpty) return cached;
     final cands = <String>[
       if (key.startsWith('http')) key,
       if (item.type == MediaType.image) ...[item.full, item.url, ?item.preview],
@@ -956,17 +963,27 @@ class MediaCheck {
     if (ok == null && cands.isEmpty) return key.startsWith('http') ? key : null;
     // Wayback: try the original upload first, then the preview it was resized from.
     final origs = {if (item.url.startsWith('http')) item.url, if (key.startsWith('http')) key, ?item.preview};
+    var down = false;
     for (final w in origs) {
-      if (ok != null) break;
-      ok = await wayback(w);
+      if (ok != null || down) break;
+      try {
+        ok = await wayback(w);
+      } catch (_) {
+        down = true;
+      }
     }
     // Then any other saved copy of the same file (another preview size or signature), from its index.
-    if (ok == null) {
-      final found = await Future.wait(indexFiles(origs).map(waybackIndex));
+    if (ok == null && !down) {
+      final found = await Future.wait(indexFiles(origs).map((f) => waybackIndex(f).catchError((Object _) {
+            down = true;
+            return null;
+          })));
       ok = found.nonNulls.firstOrNull;
     }
+    // No answer is not "no copy": don't remember the picture as gone.
+    if (ok == null && down) throw const WaybackDown();
     if (ok == null) debugPrint('hobee: media gone for ${post.id} (${cands.length} candidates tried)');
-    await writeCache(_cacheKey(key), ok ?? '');
+    await writeCache(_cacheKey(key), ok ?? _gone);
     return ok;
   }
 
@@ -980,8 +997,9 @@ class MediaCheck {
       }.take(2).toList();
 
   static Future<String?> _waybackIndex(String file) async {
+    final http.Response r;
     try {
-      final r = await http.get(Uri.https('web.archive.org', '/cdx/search/cdx', {
+      r = await http.get(Uri.https('web.archive.org', '/cdx/search/cdx', {
         'url': file.replaceFirst(RegExp(r'^https?://'), ''),
         'matchType': 'prefix',
         'filter': ['statuscode:200', 'mimetype:image/.*'],
@@ -989,10 +1007,11 @@ class MediaCheck {
         'fl': 'timestamp,original',
         'limit': '-5',
       }), headers: {'User-Agent': _ua}).timeout(const Duration(seconds: 8));
-      return r.statusCode == 200 ? fromWaybackIndex(r.body, file) : null;
     } catch (_) {
-      return null;
+      throw const WaybackDown();
     }
+    if (waybackBusy(r.statusCode)) throw const WaybackDown();
+    return r.statusCode == 200 ? fromWaybackIndex(r.body, file) : null;
   }
 
   /// Pure: the newest saved copy of [file] in an index reply ([header, [timestamp, original], …]), or null.
@@ -1064,11 +1083,21 @@ class MediaCheck {
     }
   }
 
+  /// Pure: an answer that says nothing about whether a copy exists.
+  @visibleForTesting
+  static bool waybackBusy(int status) => status == 429 || status >= 500;
+
+  /// After the Wayback Machine failed to answer, it's left alone for a minute (or until you tap a tile to retry).
+  static DateTime? _waybackDown;
+
   static Future<String?> _wayback(String url) async {
     if (url.isEmpty) return null;
+    final since = _waybackDown;
+    if (since != null && DateTime.now().difference(since) < const Duration(minutes: 1)) throw const WaybackDown();
     try {
       final r = await http.get(Uri.https('archive.org', '/wayback/available', {'url': url}), headers: {'User-Agent': _ua})
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 10));
+      if (waybackBusy(r.statusCode)) throw const WaybackDown();
       if (r.statusCode != 200) return null;
       final s = jsonDecode(r.body)['archived_snapshots']?['closest'];
       if (s == null || s['available'] != true) return null;
@@ -1076,9 +1105,15 @@ class MediaCheck {
       final m = RegExp(r'^https?://web\.archive\.org/web/(\d+)/(.*)$').firstMatch('${s['url']}');
       return m == null ? '${s['url']}' : 'https://web.archive.org/web/${m.group(1)}id_/${m.group(2)}';
     } catch (_) {
-      return null;
+      _waybackDown = DateTime.now();
+      throw const WaybackDown();
     }
   }
+}
+
+/// The Wayback Machine didn't answer, so whether a picture is gone isn't known.
+class WaybackDown implements Exception {
+  const WaybackDown();
 }
 
 class SkippedCheck implements Exception {
