@@ -596,6 +596,8 @@ class PhotoFallbackState extends State<PhotoFallback> {
             imageProvider: p,
             minScale: PhotoViewComputedScale.contained,
             maxScale: PhotoViewComputedScale.covered * 4,
+            strictScale: true, // a pinch can't go past the limits
+            filterQuality: FilterQuality.medium, // smooth when zoomed in, instead of hard squares
             scaleStateChangedCallback: (s) => viewerZoomed.value = s != PhotoViewScaleState.initial,
             backgroundDecoration: const BoxDecoration(color: Colors.black),
             loadingBuilder: (_, _) => const SizedBox.shrink(),
