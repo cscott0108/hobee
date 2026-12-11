@@ -19,6 +19,7 @@ void main() {
     expect(p.imageProvider, isA<FileImage>());
     expect((p.imageProvider as FileImage).file.path, img.path);
     expect(p.width, 2000);
+    expect(p.height, 2000); // tall pictures are capped too
     expect((gridThumbProvider(vid.thumb!) as ResizeImage).imageProvider, isA<FileImage>());
   });
 

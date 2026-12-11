@@ -64,6 +64,8 @@ class _ViewerState extends State<Viewer> {
 
   @override
   void dispose() {
+    // After this frame, once the pages are gone: their pictures can then really be freed.
+    WidgetsBinding.instance.addPostFrameCallback((_) => releaseViewerImages());
     viewerZoomed.removeListener(_zoomChanged);
     videoControlsShown.removeListener(_videoUi);
     ScreenAwake.viewerClosed();
@@ -367,10 +369,24 @@ class _ViewerState extends State<Viewer> {
   }
 }
 
-/// Decode cap for viewer images: some originals are 4000-9000 px wide and fail to decode on phones.
+/// Decode cap for viewer images, on both sides: a picture is shrunk to fit a square as big as the screen's
+/// longest side. Some originals are 4000-9000 px and fail to decode on phones, and with only the width capped a
+/// tall picture took about 100 MB, so a few swipes used over a gigabyte and the app slowed down.
 int viewerMaxPx(BuildContext context) {
   final mq = MediaQuery.of(context);
-  return ((mq.size.longestSide * mq.devicePixelRatio) * 1.5).clamp(1024, 4096).round();
+  return (mq.size.longestSide * mq.devicePixelRatio).clamp(1024, 4096).round();
+}
+
+/// The viewer's full-size pictures held in the image cache. They leave it when the viewer closes, so the grid
+/// doesn't keep hundreds of megabytes of pictures you've already seen.
+final viewerImages = <ImageProvider>{};
+
+/// Drops the viewer's full-size pictures from the image cache.
+void releaseViewerImages() {
+  for (final p in viewerImages) {
+    PaintingBinding.instance.imageCache.evict(p);
+  }
+  viewerImages.clear();
 }
 
 /// Provider the viewer uses for a full-size URL. Prefetch must use the same one so the cache is hit.
@@ -381,11 +397,18 @@ bool looksAnimated(String u) {
 }
 
 ImageProvider viewerProvider(String u, int maxPx, {bool animated = false}) {
+  final p = _viewerProvider(u, maxPx, animated: animated);
+  viewerImages.add(p);
+  return p;
+}
+
+ImageProvider _viewerProvider(String u, int maxPx, {bool animated = false}) {
   // Saved files (Hobees gallery) were already cleaned when saved.
-  if (isLocalPath(u)) return ResizeImage(FileImage(File(u)), width: maxPx, policy: ResizeImagePolicy.fit, allowUpscaling: false);
+  if (isLocalPath(u)) return ResizeImage(FileImage(File(u)), width: maxPx, height: maxPx, policy: ResizeImagePolicy.fit, allowUpscaling: false);
   // Reddit JPEGs: clean up the compression first (blocks, bleeding reds). Same size cap as below.
   if (cleanJpegs.value && !animated && !looksAnimated(u)) return CleanNetworkImage(u, maxPx, headers: const {'User-Agent': viewerUserAgent});
-  return ResizeImage(NetworkImage(u, headers: const {'User-Agent': viewerUserAgent}), width: maxPx, policy: ResizeImagePolicy.fit, allowUpscaling: false);
+  return ResizeImage(NetworkImage(u, headers: const {'User-Agent': viewerUserAgent}),
+      width: maxPx, height: maxPx, policy: ResizeImagePolicy.fit, allowUpscaling: false);
 }
 
 /// The grid tile's provider for [thumb] (same as Image.network(thumb, cacheWidth: 360)), so the viewer gets a cache hit.

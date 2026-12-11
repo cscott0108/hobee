@@ -8,6 +8,15 @@ import 'package:hobee/clean_image.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('pictures shrink to fit a square, keeping their shape, and never grow', () {
+    expect(fitWithin(3000, 4000, 3120), (2340, 3120));
+    expect(fitWithin(4000, 3000, 3120), (3120, 2340));
+    expect(fitWithin(1080, 9000, 3120), (374, 3120));
+    expect(fitWithin(800, 600, 3120), (800, 600));
+    expect(fitWithin(5000, 5000, 3120), (3120, 3120));
+    expect(fitWithin(800, 600, 0), (800, 600));
+  });
+
   test('404 and disposed-stream errors are benign', () {
     expect(isBenignImageError(NetworkImageLoadException(statusCode: 404, uri: Uri.parse('https://i.redd.it/x.jpeg'))), isTrue);
     expect(isBenignImageError(StateError('Bad state: Stream has been disposed.')), isTrue);

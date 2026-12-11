@@ -12,13 +12,22 @@ final cleanJpegs = ValueNotifier<bool>(true);
 /// Settings: what a picture download saves. false = cleaned PNG for JPEGs, true = the original file untouched.
 final saveOriginalBytes = ValueNotifier<bool>(false);
 
-/// Background isolate: JPEG bytes -> cleaned RGBA (shrunk to fit [maxPx] wide), or null to use the normal decoder.
+/// Pure: [w] x [h] shrunk (never grown) to fit inside a [max] x [max] square, keeping its shape.
+(int, int) fitWithin(int w, int h, int max) {
+  if (max <= 0 || (w <= max && h <= max)) return (w, h);
+  final s = max / (w > h ? w : h);
+  return ((w * s).round().clamp(1, max), (h * s).round().clamp(1, max));
+}
+
+/// Background isolate: JPEG bytes -> cleaned RGBA (shrunk to fit a [maxPx] square), or null to use the normal
+/// decoder.
 (Uint8List, int, int)? cleanRgba((Uint8List, int) a) {
   final r = restoreJpeg(a.$1);
   if (r == null) return null;
   var im = restoredImage(r);
-  if (a.$2 > 0 && im.width > a.$2) {
-    im = img.copyResize(im, width: a.$2, interpolation: img.Interpolation.average);
+  final (w, h) = fitWithin(im.width, im.height, a.$2);
+  if (w != im.width || h != im.height) {
+    im = img.copyResize(im, width: w, height: h, interpolation: img.Interpolation.average);
   }
   return (Uint8List.fromList(im.convert(numChannels: 4).getBytes(order: img.ChannelOrder.rgba)), im.width, im.height);
 }
@@ -89,15 +98,30 @@ class CleanNetworkImage extends ImageProvider<CleanNetworkImage> {
     if (isJpeg(b)) {
       final c = await compute(cleanRgba, (b, maxPx));
       if (c != null) {
+        // The buffer, descriptor and codec each hold native memory (a full copy of the picture); free them as
+        // soon as the frame is made instead of waiting for the garbage collector.
         final buf = await ui.ImmutableBuffer.fromUint8List(c.$1);
         final desc = ui.ImageDescriptor.raw(buf, width: c.$2, height: c.$3, pixelFormat: ui.PixelFormat.rgba8888);
         final codec = await desc.instantiateCodec();
-        return ImageInfo(image: (await codec.getNextFrame()).image);
+        try {
+          return ImageInfo(image: (await codec.getNextFrame()).image);
+        } finally {
+          codec.dispose();
+          desc.dispose();
+          buf.dispose();
+        }
       }
     }
     final buf = await ui.ImmutableBuffer.fromUint8List(b);
-    final codec = await decode(buf, getTargetSize: (w, h) => w > maxPx ? ui.TargetImageSize(width: maxPx) : ui.TargetImageSize(width: w, height: h));
-    return ImageInfo(image: (await codec.getNextFrame()).image);
+    final codec = await decode(buf, getTargetSize: (w, h) {
+      final (tw, th) = fitWithin(w, h, maxPx);
+      return ui.TargetImageSize(width: tw, height: th);
+    });
+    try {
+      return ImageInfo(image: (await codec.getNextFrame()).image);
+    } finally {
+      codec.dispose();
+    }
   }
 
   @override

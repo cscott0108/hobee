@@ -48,5 +48,9 @@ void main() {
     expect(viewerProvider('https://i.redd.it/abc123.gif', 2048), isA<ResizeImage>());
     expect(viewerProvider('https://i.redd.it/abc123', 2048, animated: true), isA<ResizeImage>());
     expect(viewerProvider('https://i.redd.it/abc123.jpg', 2048), isA<CleanNetworkImage>());
+    // The viewer's pictures are listed so they leave the image cache when it closes.
+    expect(viewerImages, contains(viewerProvider('https://i.redd.it/abc123.gif', 2048)));
+    releaseViewerImages();
+    expect(viewerImages, isEmpty);
   });
 }
