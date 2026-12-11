@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'archive.dart';
 import 'sub_search.dart';
+import 'sub_users.dart';
 import 'glass.dart';
 import 'api.dart';
 import 'filters.dart';
@@ -10,7 +12,12 @@ import 'nav.dart';
 import 'posts_view.dart';
 import 'source_bar.dart';
 
-/// Search tab: find any Reddit user or subreddit.
+/// Logged-out suggestions (replaceable in tests).
+Future<List<Map<String, dynamic>>> Function(String prefix) archiveUserSearch = Archive.searchUsers;
+Future<List<Map<String, dynamic>>> Function(String prefix) archiveSubSearch = Archive.searchSubs;
+
+/// Search tab: find any Reddit user or subreddit. Logged in it asks Reddit; logged out it asks Arctic Shift and
+/// results open in Deep Search, which needs no login.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
   @override
@@ -21,6 +28,8 @@ class _SearchScreenState extends State<SearchScreen> {
   final q = TextEditingController();
   bool users = true, loading = false;
   String? error;
+  /// Logged-out suggestions are empty or slow: a hint, not a red error.
+  String? note;
   List<Map<String, dynamic>> results = [];
   Timer? _deb;
   int _gen = 0;
@@ -51,11 +60,12 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _search() async {
     final n = _name;
     final g = ++_gen;
-    if (n.length < 2 || !Auth.i.loggedIn) {
-      setState(() { results = []; error = null; loading = false; });
+    if (n.length < 2) {
+      setState(() { results = []; error = null; note = null; loading = false; });
       return;
     }
-    setState(() { loading = true; error = null; });
+    setState(() { loading = true; error = null; note = null; });
+    if (!Auth.i.loggedIn) return _searchArchive(n, g);
     try {
       final j = await Api.get(users ? '/users/search' : '/subreddits/search', {'q': n, 'limit': '25'});
       if (g != _gen || !mounted) return;
@@ -69,6 +79,24 @@ class _SearchScreenState extends State<SearchScreen> {
     if (mounted && g == _gen) setState(() => loading = false);
   }
 
+  Future<void> _searchArchive(String n, int g) async {
+    final name = '${users ? 'u' : 'r'}/$n';
+    List<Map<String, dynamic>> found = [];
+    String? hint;
+    try {
+      found = [for (final r in await (users ? archiveUserSearch(n) : archiveSubSearch(n))) if (!_adult(r)) r];
+      if (found.isEmpty) hint = 'Nothing in the archives starts with "$n". You can still open $name.';
+    } catch (_) {
+      hint = 'Suggestions are slow right now. You can still open $name directly.';
+    }
+    if (g != _gen || !mounted) return;
+    setState(() {
+      results = found;
+      note = hint;
+      loading = false;
+    });
+  }
+
   /// Adult subreddits and profiles are listed unless hidden in Settings.
   static bool _adult(Map<String, dynamic> d) {
     if (!hideAdult.value) return false;
@@ -80,6 +108,10 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!validName.hasMatch(name) && !(name.length <= 21 && RegExp(r'^[A-Za-z0-9_]+$').hasMatch(name))) return;
     Recents.add(Recents.search, '${user ? 'u' : 'r'}/$name');
     FocusScope.of(context).unfocus();
+    if (!Auth.i.loggedIn) {
+      user ? openAuthor(context, name) : openSubreddit(context, name);
+      return;
+    }
     currentSource.value = '${user ? 'u' : 'r'}/$name';
     Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(name: name, user: user)));
   }
@@ -121,7 +153,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   ButtonSegment(value: false, icon: Icon(Icons.forum_outlined), label: Text('Subreddits')),
                 ],
                 selected: {users},
-                onSelectionChanged: (s) { setState(() { users = s.first; results = []; }); _search(); },
+                onSelectionChanged: (s) { setState(() { users = s.first; results = []; note = null; }); _search(); },
               ),
             ]),
           ),
@@ -129,18 +161,26 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
       body: ValueListenableBuilder(
         valueListenable: Recents.changed,
-        builder: (_, _, _) {
+        // The body's own context knows the bar's full height (search field and toggle too); the outer one doesn't,
+        // which hid the first rows under the bar.
+        builder: (bodyContext, _, _) {
           final recent = Recents.get(Recents.search);
-          return ListView(padding: bodyPadding(context, h: 0, v: 0), children: [
+          return ListView(padding: bodyPadding(bodyContext, h: 0, v: 0), children: [
             if (loading) const LinearProgressIndicator(),
             if (n.length >= 2)
               ListTile(
                 leading: CircleAvatar(backgroundColor: cs.primary, foregroundColor: cs.onPrimary, child: Icon(users ? Icons.person : Icons.forum)),
                 title: Text('Open ${users ? 'u' : 'r'}/$n'),
-                subtitle: Text(Auth.i.loggedIn ? 'Go directly' : 'Exact name · log in to see suggestions'),
+                subtitle: Text(Auth.i.loggedIn ? 'Go directly' : 'Open from the archives, no login needed'),
                 onTap: () => _open(n, users),
               ),
             if (error != null) Padding(padding: const EdgeInsets.all(16), child: Text(error!, style: TextStyle(color: cs.error))),
+            if (note != null)
+              Padding(
+                key: const Key('search-note'),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Text(note!, style: TextStyle(color: cs.onSurfaceVariant)),
+              ),
             for (final r in results) users ? _userTile(r) : _subTile(r),
             if (n.length < 2 && recent.isNotEmpty) ...[
               Padding(
@@ -179,6 +219,14 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _userTile(Map<String, dynamic> d) {
     final name = '${d['name']}';
+    if (d['_archive'] == true) {
+      return ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.person)),
+        title: Text('u/$name'),
+        subtitle: Text(archiveUserLine(d)),
+        onTap: () => _open(name, true),
+      );
+    }
     final karma = (d['link_karma'] ?? 0) + (d['comment_karma'] ?? 0);
     return ListTile(
       leading: _avatar(d['icon_img'] as String?, Icons.person),
@@ -199,6 +247,18 @@ class _SearchScreenState extends State<SearchScreen> {
       trailing: IconButton(icon: const Icon(Icons.travel_explore), tooltip: 'Search all its posts', onPressed: () => openSubSearch(name)),
     );
   }
+}
+
+/// Archive user subtitle, e.g. '549 posts · last post Jul 2025'.
+String archiveUserLine(Map<String, dynamic> d) {
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  final posts = d['posts'] as int?, last = d['lastPost'] as int? ?? 0;
+  final t = DateTime.fromMillisecondsSinceEpoch(last * 1000);
+  final parts = [
+    if (posts != null) '$posts post${posts == 1 ? '' : 's'}',
+    if (last > 0) 'last post ${mon[t.month - 1]} ${t.year}',
+  ];
+  return parts.isEmpty ? 'From the archives' : parts.join(' · ');
 }
 
 /// A user's or subreddit's posts, opened from Search.

@@ -668,6 +668,43 @@ class Archive {
     return [for (final r in rows) if (r['display_name'] != null) '${r['display_name']}'];
   }
 
+  /// Search tab without login: users whose name starts with [prefix] (Arctic Shift), the exact name first. Short
+  /// prefixes can time out on the archive, so then only the exact name is looked up.
+  static Future<List<Map<String, dynamic>>> searchUsers(String prefix) async {
+    Uri u(Map<String, String> q) => Uri.https('arctic-shift.photon-reddit.com', '/api/users/search', q);
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = await _getJsonList(u({'author_prefix': prefix, 'limit': '15'}), retry429: true, retrySlow: false);
+    } on _Unavailable {
+      rows = await _getJsonList(u({'author': prefix, 'limit': '5'}), retry429: true, retrySlow: false);
+    }
+    return archiveUserRows(rows, prefix);
+  }
+
+  /// Pure: Arctic Shift user rows → {name, posts, lastPost}, exact match first.
+  @visibleForTesting
+  static List<Map<String, dynamic>> archiveUserRows(List<Map<String, dynamic>> rows, String query) {
+    int? n(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    final q = query.toLowerCase();
+    final out = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final name = r['author'];
+      if (name is! String || name.isEmpty || name == '[deleted]') continue;
+      final meta = r['_meta'] is Map ? r['_meta'] as Map : const {};
+      final row = <String, dynamic>{'name': name, 'posts': n(meta['num_posts']), 'lastPost': n(meta['last_post_at']), '_archive': true};
+      name.toLowerCase() == q ? out.insert(0, row) : out.add(row);
+    }
+    return out;
+  }
+
+  /// Search tab without login: subreddits whose name starts with [prefix] (Arctic Shift), with Reddit's own fields.
+  static Future<List<Map<String, dynamic>>> searchSubs(String prefix) async {
+    final rows = await _getJsonList(
+        Uri.https('arctic-shift.photon-reddit.com', '/api/subreddits/search', {'subreddit_prefix': prefix, 'limit': '15'}),
+        retry429: true, retrySlow: false);
+    return [for (final r in rows) if (r['display_name'] is String) r];
+  }
+
   /// One page of a subreddit's or user's posts from Arctic Shift, newest first, optionally only posts
   /// after/before a created_utc. Paced, retries 429. Used by the Following feed.
   static Future<List<Map<String, dynamic>>> recentPosts({String? sub, String? author, int? after, int? before, int limit = 100}) => _getJsonList(
