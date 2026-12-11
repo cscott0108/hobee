@@ -6,6 +6,7 @@ import 'package:hobee/models.dart';
 import 'package:hobee/viewer.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized(); // the image cache, for releaseViewerImages
   // Through JSON, so the types are as Reddit's (List<dynamic>, Map<String, dynamic>).
   Map<String, dynamic> gifPost({bool mp4 = true}) => jsonDecode(jsonEncode({
         'url': 'https://i.redd.it/abc123.gif',
