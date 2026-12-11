@@ -4,6 +4,8 @@ import 'package:hobee/archive.dart';
 import 'package:hobee/filters.dart';
 import 'package:hobee/nav.dart';
 import 'package:hobee/search.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -40,6 +42,27 @@ void main() {
     expect(rows.map((r) => r['name']), ['Spez', 'spez_fan']);
     expect(archiveUserLine(rows.first), '549 posts · last post Jul 2025');
     expect(archiveUserLine({'name': 'x'}), 'From the archives');
+  });
+
+  test('a busy archive is asked once more before falling back to the exact name', () async {
+    Archive.pacing = false;
+    final asked = <String>[];
+    Future<List<Map<String, dynamic>>> search(int busy) {
+      asked.clear();
+      return http.runWithClient(
+          () => Archive.searchUsers('gallow'),
+          () => MockClient((r) async {
+                asked.add(r.url.queryParameters.containsKey('author_prefix') ? 'prefix' : 'exact');
+                return asked.length <= busy
+                    ? http.Response('{"data":null,"error":"Timeout. Maybe slow down a bit"}', 422)
+                    : http.Response('{"data":[{"author":"GallowBoob"}]}', 200);
+              }));
+    }
+
+    expect((await search(1)).single['name'], 'GallowBoob');
+    expect(asked, ['prefix', 'prefix']);
+    await search(2);
+    expect(asked, ['prefix', 'prefix', 'exact']);
   });
 
   testWidgets('logged out: user suggestions open Deep Search, below the search bar', (t) async {

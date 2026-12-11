@@ -668,13 +668,13 @@ class Archive {
     return [for (final r in rows) if (r['display_name'] != null) '${r['display_name']}'];
   }
 
-  /// Search tab without login: users whose name starts with [prefix] (Arctic Shift), the exact name first. Short
-  /// prefixes can time out on the archive, so then only the exact name is looked up.
+  /// Search tab without login: users whose name starts with [prefix] (Arctic Shift), the exact name first. When
+  /// the archive is still busy on the second try, only the exact name is looked up.
   static Future<List<Map<String, dynamic>>> searchUsers(String prefix) async {
     Uri u(Map<String, String> q) => Uri.https('arctic-shift.photon-reddit.com', '/api/users/search', q);
     List<Map<String, dynamic>> rows;
     try {
-      rows = await _getJsonList(u({'author_prefix': prefix, 'limit': '15'}), retry429: true, retrySlow: false);
+      rows = await _getJsonList(u({'author_prefix': prefix, 'limit': '15'}), retry429: true); // busy: asked once more
     } on _Unavailable {
       rows = await _getJsonList(u({'author': prefix, 'limit': '5'}), retry429: true, retrySlow: false);
     }
