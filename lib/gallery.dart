@@ -215,6 +215,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     Following.version.addListener(_followingSaved);
     followingKind.addListener(_rebuildSoon);
     MediaCheck.gone.addListener(_goneChanged);
+    pageSaved.addListener(_pageSaved);
     dateRange.addListener(_seek);
     Viewed.names.addListener(_viewedChanged);
     Viewed.hide.addListener(_viewedChanged);
@@ -246,6 +247,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     _folT?.cancel();
     _rebuildT?.cancel();
     MediaCheck.gone.removeListener(_goneChanged);
+    pageSaved.removeListener(_pageSaved);
     _goneT?.cancel();
     dateRange.removeListener(_seek);
     sc.dispose();
@@ -395,6 +397,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
     } finally {
       if (mounted) setState(() => _dbLoading = false);
     }
+  }
+
+  /// This page's archive posts were saved while live Reddit is still being asked: show them now.
+  void _pageSaved() {
+    final v = pageSaved.value;
+    if (v == null || !_active || !mounted || v.source != effectiveSource() || _dbLoading || _matchKey != null) return;
+    _anchor = true;
+    _fromDb();
   }
 
   Timer? _goneT;
@@ -942,7 +952,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
                               label: e.post.title,
                               video: e.item.type == MediaType.image ? null : e.item,
                               // A video whose thumbnail is gone may still play: only pictures count as gone here.
-                              onGone: e.index == 0 && e.item.type == MediaType.image ? () => MediaCheck.markGone(e.post.id) : null,
+                              // Deleted everywhere (404/410): the post moves to the text posts, like a removed one.
+                              onGone: e.index == 0 && e.item.type == MediaType.image ? () => RemovedMedia.deleted(e.post) : null,
                               // A removed post whose media is refused or deleted moves to the text posts.
                               // A video first tries a frame and a check of the video itself (onDead).
                               onRefused: e.index == 0 && e.item.type == MediaType.image ? () => RemovedMedia.refused(e.post) : null,

@@ -31,7 +31,9 @@ class VideoPoster {
   /// Bumps when the viewer saved a frame, so a tile still showing the film icon picks it up.
   static final saved = ValueNotifier<int>(0);
 
-  static void need(MediaItem m) => _needed.add(m.url);
+  static void need(MediaItem m) {
+    if (!m.external) _needed.add(m.url);
+  }
 
   static Future<int?> Function(String url) probe = probeStatus;
   static final _dead = <String, Future<int?>>{};
@@ -40,7 +42,7 @@ class VideoPoster {
   /// deleted (404/410, or RedGIFs says it's gone), 403 when all refused, null when any works, didn't answer or
   /// there's nothing to ask. Once per video per session.
   static Future<int?> deadCode(MediaItem m) {
-    if (NetGuard.paused) return Future.value();
+    if (m.external || NetGuard.paused) return Future.value(); // a web page says nothing about the video
     return _dead[m.url] ??= _check(m);
   }
 
@@ -121,6 +123,7 @@ class VideoPoster {
   /// The saved frame for [m], making it if needed. Null when no frame could be read. [wanted] is asked before
   /// the work starts, so tiles scrolled away meanwhile cost nothing.
   static Future<File?> of(MediaItem m, {bool Function()? wanted}) {
+    if (m.external) return Future.value(); // a web page, not a video file
     final key = m.url;
     final f = _done[key];
     if (f != null) return f;

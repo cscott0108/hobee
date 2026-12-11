@@ -64,6 +64,8 @@ class _ViewerState extends State<Viewer> {
 
   @override
   void dispose() {
+    // After this frame, once the pages are gone: their pictures can then really be freed.
+    WidgetsBinding.instance.addPostFrameCallback((_) => releaseViewerImages());
     viewerZoomed.removeListener(_zoomChanged);
     videoControlsShown.removeListener(_videoUi);
     ScreenAwake.viewerClosed();
@@ -81,7 +83,7 @@ class _ViewerState extends State<Viewer> {
     if (mounted) setState(() {});
   }
 
-  bool _isVideo(int i) => widget.entries[i].item.type == MediaType.video;
+  bool _isVideo(int i) => widget.entries[i].item.type == MediaType.video && !widget.entries[i].item.external;
 
   /// Videos take every tap (to show their controls), so the panels follow the controls instead.
   void _videoUi() {
@@ -231,6 +233,8 @@ class _ViewerState extends State<Viewer> {
               foregroundColor: Colors.white,
               title: Text(e.post.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
               actions: widget.actions?.call(context, e) ?? [
+                // A video on its own site has no file to save.
+                if (!e.item.external)
                 ListenableBuilder(
                   listenable: Listenable.merge([Downloaded.urls, Downloader.active, Downloader.bulk]),
                   builder: (_, _) => Downloader.active.value.contains(e.item.url) && !Downloader.bulk.value.contains(e.post.id)
@@ -311,6 +315,7 @@ class _ViewerState extends State<Viewer> {
             itemBuilder: (_, i) {
               final it = widget.entries[i].item;
               final gid = widget.local || widget.entries[i].index != 0 ? null : widget.entries[i].post.id;
+              if (it.external) return ExternalVideoPage(item: it);
               if (it.type == MediaType.video) {
                 final post = widget.entries[i].post;
                 return VideoPage(item: it, active: i == cur, onRemoved: widget.local ? null : (code) => RemovedMedia.dead(post, code));
@@ -320,6 +325,8 @@ class _ViewerState extends State<Viewer> {
                   future: MediaCheck.resolve(widget.entries[i].post, it),
                   builder: (_, s) => s.connectionState != ConnectionState.done
                       ? _photo(it.full, it, goneId: gid)
+                      : s.hasError // the Wayback Machine is down: not known to be gone
+                          ? _photo(it.full, it)
                       : s.data == null
                           ? const MediaGone()
                           : _photo(s.data!, it, goneId: gid),
@@ -362,10 +369,24 @@ class _ViewerState extends State<Viewer> {
   }
 }
 
-/// Decode cap for viewer images: some originals are 4000-9000 px wide and fail to decode on phones.
+/// Decode cap for viewer images, on both sides: a picture is shrunk to fit a square as big as the screen's
+/// longest side. Some originals are 4000-9000 px and fail to decode on phones, and with only the width capped a
+/// tall picture took about 100 MB, so a few swipes used over a gigabyte and the app slowed down.
 int viewerMaxPx(BuildContext context) {
   final mq = MediaQuery.of(context);
-  return ((mq.size.longestSide * mq.devicePixelRatio) * 1.5).clamp(1024, 4096).round();
+  return (mq.size.longestSide * mq.devicePixelRatio).clamp(1024, 4096).round();
+}
+
+/// The viewer's full-size pictures held in the image cache. They leave it when the viewer closes, so the grid
+/// doesn't keep hundreds of megabytes of pictures you've already seen.
+final viewerImages = <ImageProvider>{};
+
+/// Drops the viewer's full-size pictures from the image cache.
+void releaseViewerImages() {
+  for (final p in viewerImages) {
+    PaintingBinding.instance.imageCache.evict(p);
+  }
+  viewerImages.clear();
 }
 
 /// Provider the viewer uses for a full-size URL. Prefetch must use the same one so the cache is hit.
@@ -376,11 +397,18 @@ bool looksAnimated(String u) {
 }
 
 ImageProvider viewerProvider(String u, int maxPx, {bool animated = false}) {
+  final p = _viewerProvider(u, maxPx, animated: animated);
+  viewerImages.add(p);
+  return p;
+}
+
+ImageProvider _viewerProvider(String u, int maxPx, {bool animated = false}) {
   // Saved files (Hobees gallery) were already cleaned when saved.
-  if (isLocalPath(u)) return ResizeImage(FileImage(File(u)), width: maxPx, policy: ResizeImagePolicy.fit, allowUpscaling: false);
+  if (isLocalPath(u)) return ResizeImage(FileImage(File(u)), width: maxPx, height: maxPx, policy: ResizeImagePolicy.fit, allowUpscaling: false);
   // Reddit JPEGs: clean up the compression first (blocks, bleeding reds). Same size cap as below.
   if (cleanJpegs.value && !animated && !looksAnimated(u)) return CleanNetworkImage(u, maxPx, headers: const {'User-Agent': viewerUserAgent});
-  return ResizeImage(NetworkImage(u, headers: const {'User-Agent': viewerUserAgent}), width: maxPx, policy: ResizeImagePolicy.fit, allowUpscaling: false);
+  return ResizeImage(NetworkImage(u, headers: const {'User-Agent': viewerUserAgent}),
+      width: maxPx, height: maxPx, policy: ResizeImagePolicy.fit, allowUpscaling: false);
 }
 
 /// The grid tile's provider for [thumb] (same as Image.network(thumb, cacheWidth: 360)), so the viewer gets a cache hit.
@@ -591,6 +619,8 @@ class PhotoFallbackState extends State<PhotoFallback> {
             imageProvider: p,
             minScale: PhotoViewComputedScale.contained,
             maxScale: PhotoViewComputedScale.covered * 4,
+            strictScale: true, // a pinch can't go past the limits
+            filterQuality: FilterQuality.medium, // smooth when zoomed in, instead of hard squares
             scaleStateChangedCallback: (s) => viewerZoomed.value = s != PhotoViewScaleState.initial,
             backgroundDecoration: const BoxDecoration(color: Colors.black),
             loadingBuilder: (_, _) => const SizedBox.shrink(),

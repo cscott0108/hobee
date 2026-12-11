@@ -36,11 +36,13 @@ void main() {
     expect(RemovedMedia.has('rem1'), isTrue);
   });
 
-  test('a dead video: removed post to text, live post gone only when deleted (not on a 403)', () {
+  test('a dead video: removed post to text, live post gone and to text only when deleted (not on a 403)', () {
     RemovedMedia.dead(post('live2'), 403);
     expect(MediaCheck.gone.value, isEmpty);
+    expect(RemovedMedia.has('live2'), isFalse, reason: 'a 403 may just be a blocked host');
     RemovedMedia.dead(post('live3'), 410);
     expect(MediaCheck.gone.value, {'live3'});
+    expect(RemovedMedia.has('live3'), isTrue);
     RemovedMedia.dead(post('rem2', self: '[removed]'), 403);
     expect(RemovedMedia.has('rem2'), isTrue);
   });
@@ -78,5 +80,14 @@ void main() {
     RemovedMedia.debugReset();
     await RemovedMedia.load();
     expect(RemovedMedia.has('rem5'), isTrue);
+  });
+
+  test('a picture deleted everywhere moves its post to text even when Reddit does not mark it removed', () {
+    final p = post('spam1');
+    RemovedMedia.deleted(p);
+    expect(MediaCheck.gone.value, {'spam1'});
+    expect(RemovedMedia.shown(p).media, isEmpty, reason: 'no broken tile left in the grid');
+    RemovedMedia.restore('spam1');
+    expect(RemovedMedia.shown(p).media, isNotEmpty, reason: 'Restore media still brings it back');
   });
 }

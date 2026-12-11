@@ -80,6 +80,14 @@ class ProviderStatus {
 
 final archiveStatus = ValueNotifier<List<ProviderStatus>>([]);
 
+/// A user or subreddit page saved archive posts before its page load finished (live Reddit was still being
+/// asked), so the grid can show them at once.
+final pageSaved = ValueNotifier<({String source, int at})?>(null);
+
+/// The one status row shown for live Reddit (JSON, RSS, Redlib) while it refuses Hobees (see [LiveGate]).
+const liveLabel = 'Live Reddit', liveBlocked = 'blocked by Reddit';
+bool isLiveBlocked(ProviderStatus s) => s.provider == null && s.error == liveBlocked;
+
 class ArchiveError implements Exception {
   final String message;
   ArchiveError(this.message);
@@ -425,11 +433,29 @@ class Archive {
       }
     }
     final bad0 = statuses.where((s) => !s.ok).length;
+    final known = await Db.liveIds(source);
+    final thin = await Db.thinIds(source);
+    List<Post> build(Set<String> live) {
+      final out = <Post>[];
+      for (final r in byId.values) {
+        r['_hobee_live'] = known.contains(r['id']) || live.contains(r['id']);
+        final p = Post.fromJson(r);
+        if (p != null) out.add(p);
+      }
+      return out;
+    }
+    bool fresh(Post p) => !known.contains(p.id) || thin.contains(p.id);
+    // The archive's posts go in now, so the page fills while live Reddit (up to 30 s) is still being asked. Its
+    // answer then marks the ones still on Reddit.
+    if (byId.isNotEmpty) {
+      await Db.savePosts(source, build(const {}).where(fresh).toList());
+      pageSaved.value = (source: source, at: DateTime.now().microsecondsSinceEpoch);
+    }
     // Live Reddit (OAuth when logged in, else the public JSON listing): marks posts still present
     // and covers very recent posts the archives haven't ingested yet.
     // Capped: a stalled Reddit/RSS/Redlib request must never keep the profile spinning.
-    final (liveIds, liveStatuses, liveDone) = await liveF.timeout(const Duration(seconds: 45),
-        onTimeout: () => (<String>{}, [const ProviderStatus(null, name: 'Reddit live', error: 'timed out', detail: 'No live listing in 45 s')], false));
+    final (liveIds, liveStatuses, liveDone) = await liveF.timeout(const Duration(seconds: 30),
+        onTimeout: () => (<String>{}, [const ProviderStatus(null, name: 'Reddit live', error: 'timed out', detail: 'No live listing in 30 s')], false));
     statuses.addAll(liveStatuses);
     archiveStatus.value = statuses;
     final bad = statuses.where((s) => !s.ok).toList();
@@ -438,16 +464,9 @@ class Archive {
       throw ArchiveError('No archive reachable: ${archiveNote.value}');
     }
 
-    final known = await Db.liveIds(source);
-    final posts = <Post>[];
-    for (final r in byId.values) {
-      r['_hobee_live'] = known.contains(r['id']) || liveIds.contains(r['id']);
-      final p = Post.fromJson(r);
-      if (p != null) posts.add(p);
-    }
+    final posts = build(liveIds);
     // Full archive JSON may replace thin RSS/Redlib copies (keeps the live flag set above).
-    final thin = await Db.thinIds(source);
-    await Db.savePosts(source, posts.where((p) => !known.contains(p.id) || thin.contains(p.id)).toList());
+    await Db.savePosts(source, posts.where(fresh).toList());
     // Archive cursor advances when at least one provider answered (a rate-limited PullPush must not
     // freeze paging on the same page). If every provider failed, the old cursor is kept for a retry
     // and the search is NOT marked finished.
@@ -492,6 +511,12 @@ class Archive {
         rows = [for (final c in (j['data']['children'] as List)) if (c['kind'] == 't3') Map<String, dynamic>.from(c['data'])];
         next = j['data']['after'] as String?;
       } catch (_) {}
+    } else if (LiveGate.until case final until?) {
+      // Refused a moment ago: the archives carry the page. Reported as finished, as a refusal always was, so
+      // "Load all" ends when the archives do.
+      return (<String>{}, [
+        ProviderStatus(null, name: liveLabel, error: liveBlocked, detail: 'Skipped: Reddit refused a moment ago. Asked again after ${shortTime(until)}.')
+      ], true);
     } else {
       // 1) Reddit public JSON
       try {
@@ -535,7 +560,14 @@ class Archive {
         }
       }
     }
-    if (rows == null) return (<String>{}, statuses, true);
+    if (rows == null) {
+      if (statuses.any((s) => s.label == 'Reddit JSON' && LiveGate.isRefusal(s.error ?? ''))) {
+        LiveGate.block();
+        final why = statuses.map((s) => '${s.label}: ${s.error}\n${s.detail ?? ''}').join('\n\n');
+        return (<String>{}, [ProviderStatus(null, name: liveLabel, error: liveBlocked, detail: why)], true);
+      }
+      return (<String>{}, statuses, true);
+    }
     final live = <Post>[];
     for (final d in rows) {
       if (sub != null && '${d['subreddit']}'.toLowerCase() != sub.toLowerCase()) continue;
@@ -651,6 +683,49 @@ class Archive {
     return [for (final r in rows) if (r['display_name'] != null) '${r['display_name']}'];
   }
 
+  /// Marks rows found by exact name only, because the archive was too busy to list the others.
+  static const partialSuggestions = '_partial';
+
+  /// Search tab without login: users whose name starts with [prefix] (Arctic Shift), the exact name first. When
+  /// the archive is still busy on the second try, only the exact name is looked up.
+  static Future<List<Map<String, dynamic>>> searchUsers(String prefix) async {
+    Uri u(Map<String, String> q) => Uri.https('arctic-shift.photon-reddit.com', '/api/users/search', q);
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = await _getJsonList(u({'author_prefix': prefix, 'limit': '15'}), retry429: true); // busy: asked once more
+    } on _Unavailable {
+      rows = await _getJsonList(u({'author': prefix, 'limit': '5'}), retry429: true, retrySlow: false);
+      // Not a full answer: [partialSuggestions] tells the screen there may be more.
+      if (rows.isEmpty) rethrow;
+      return [for (final r in archiveUserRows(rows, prefix)) {...r, partialSuggestions: true}];
+    }
+    return archiveUserRows(rows, prefix);
+  }
+
+  /// Pure: Arctic Shift user rows → {name, posts, lastPost}, exact match first.
+  @visibleForTesting
+  static List<Map<String, dynamic>> archiveUserRows(List<Map<String, dynamic>> rows, String query) {
+    int? n(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    final q = query.toLowerCase();
+    final out = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final name = r['author'];
+      if (name is! String || name.isEmpty || name == '[deleted]') continue;
+      final meta = r['_meta'] is Map ? r['_meta'] as Map : const {};
+      final row = <String, dynamic>{'name': name, 'posts': n(meta['num_posts']), 'lastPost': n(meta['last_post_at']), '_archive': true};
+      name.toLowerCase() == q ? out.insert(0, row) : out.add(row);
+    }
+    return out;
+  }
+
+  /// Search tab without login: subreddits whose name starts with [prefix] (Arctic Shift), with Reddit's own fields.
+  static Future<List<Map<String, dynamic>>> searchSubs(String prefix) async {
+    final rows = await _getJsonList(
+        Uri.https('arctic-shift.photon-reddit.com', '/api/subreddits/search', {'subreddit_prefix': prefix, 'limit': '15'}),
+        retry429: true, retrySlow: false);
+    return [for (final r in rows) if (r['display_name'] is String) r];
+  }
+
   /// One page of a subreddit's or user's posts from Arctic Shift, newest first, optionally only posts
   /// after/before a created_utc. Paced, retries 429. Used by the Following feed.
   static Future<List<Map<String, dynamic>>> recentPosts({String? sub, String? author, int? after, int? before, int limit = 100}) => _getJsonList(
@@ -695,6 +770,7 @@ class Archive {
 
   /// Public about.json: karma, adult profile flag, suspended. Null when Reddit blocks the read.
   static Future<({int post, int comment, int total, bool nsfw, bool suspended})?> about(String name) async {
+    if (LiveGate.skip) return null;
     try {
       final u = Uri.https('www.reddit.com', '/user/$name/about.json', {'raw_json': '1'});
       await _pace(u.host);
@@ -719,6 +795,7 @@ class Archive {
 
   /// Avatar from the public about.json; null when Reddit blocks or the user has none.
   static Future<String?> avatar(String name) async {
+    if (LiveGate.skip) return null;
     try {
       final u = Uri.https('www.reddit.com', '/user/$name/about.json', {'raw_json': '1'});
       await _pace(u.host);
@@ -739,9 +816,9 @@ class Archive {
     await _pace(u.host);
     final http.Response r;
     try {
-      r = await http.get(u, headers: {'User-Agent': _ua, 'Accept': 'application/json'}).timeout(const Duration(seconds: 20));
+      r = await http.get(u, headers: {'User-Agent': _ua, 'Accept': 'application/json'}).timeout(const Duration(seconds: 10));
     } on TimeoutException {
-      throw _Unavailable('timed out', 'No response in 20 s from ${u.host}');
+      throw _Unavailable('timed out', 'No response in 10 s from ${u.host}');
     } catch (e) {
       throw _Unavailable('network error', '$e');
     }
@@ -763,6 +840,7 @@ class MediaCheck {
   static final Map<String, _Job> _inflight = {};
   /// A single check never holds a slot longer than this (a slow Wayback or a stalled socket used to).
   static Duration checkTimeout = const Duration(seconds: 25);
+  static const thoroughTimeout = Duration(seconds: 75);
   // Seams for tests.
   @visibleForTesting
   static http.Client Function() client = http.Client.new;
@@ -773,9 +851,11 @@ class MediaCheck {
   @visibleForTesting
   static Future<String?> Function(String url) wayback = _wayback;
   @visibleForTesting
+  static Future<String?> Function(String url) waybackIndex = _waybackIndex;
+  @visibleForTesting
   static int retries = 1;
   @visibleForTesting
-  static void reset() { _inflight.clear(); gone.value = const {}; _active = 0; _waiters.clear(); }
+  static void reset() { _inflight.clear(); _waybackDown = null; gone.value = const {}; _active = 0; _waiters.clear(); }
 
   /// Post ids whose first image turned out to be gone everywhere (used by 'Hide gone images').
   static final gone = ValueNotifier<Set<String>>(const {});
@@ -828,6 +908,7 @@ class MediaCheck {
   static Future<void> forget(Post post, MediaItem item, {bool thumb = false}) async {
     final k = _keyOf(post, item, thumb);
     _inflight.remove('$thumb|$k');
+    _waybackDown = null;
     await writeCache(_cacheKey(k), '?');
     gone.value = {...gone.value}..remove(post.id);
   }
@@ -839,9 +920,11 @@ class MediaCheck {
   }
 
   /// Returns a working URL, or null if the media is gone. [wanted] says whether the caller still cares (a tile
-  /// that scrolled off returns false so its queued check is skipped). Timeouts and skips are never cached, so the
+  /// that scrolled off returns false so its queued check is skipped). Fails with [WaybackDown] when no copy was
+  /// found but the Wayback Machine couldn't be asked. That, timeouts and skips are never cached, so the
   /// next time the tile shows up it simply checks again.
-  static Future<String?> resolve(Post post, MediaItem item, {bool thumb = false, bool Function()? wanted}) {
+  /// [thorough] (a tap on the tile) also searches the Wayback index, which can take half a minute.
+  static Future<String?> resolve(Post post, MediaItem item, {bool thumb = false, bool thorough = false, bool Function()? wanted}) {
     final k = _keyOf(post, item, thumb);
     final id = '$thumb|$k';
     final job = _inflight[id];
@@ -852,25 +935,30 @@ class MediaCheck {
     final j = _Job();
     if (wanted != null) j.wanted.add(wanted);
     _inflight[id] = j;
-    j.future = _limit(() => _resolve(post, item, k).timeout(checkTimeout), j.isWanted).then((u) {
+    j.future = _limit(() => _resolve(post, item, k, thorough).timeout(thorough ? thoroughTimeout : checkTimeout), j.isWanted).then((u) {
       if (u == null) markGone(post.id);
       return u;
     }, onError: (Object e) {
       if (_inflight[id] == j) _inflight.remove(id);
+      if (e is WaybackDown) throw e;
       // Skipped (nobody's looking), timeout or unexpected error: not proof of anything. Hand back the raw URL
       // uncached; the next tile that shows this post checks again.
       return k.startsWith('http') ? k : (item.thumb.isNotEmpty ? item.thumb : null);
     });
+    j.future.ignore(); // a failure can come before a tile listens
     return j.future;
   }
 
   // v3: <=1.3.6 probed with a 1-byte Range request, which preview.redd.it answers with 206 even for deleted
   // images (a full GET is 404 + a grey placeholder), so dead previews were cached as working. Ignore those.
   static String _cacheKey(String k) => 'v3|$k';
+  static const _gone = 'gone';
 
-  static Future<String?> _resolve(Post post, MediaItem item, String key) async {
+  static Future<String?> _resolve(Post post, MediaItem item, String key, bool thorough) async {
     final cached = await readCache(_cacheKey(key));
-    if (cached != null && cached != '?') return cached.isEmpty ? null : cached;
+    // '' is how older versions saved gone, also when the Wayback Machine was down: check those again.
+    if (cached == _gone) return null;
+    if (cached != null && cached != '?' && cached.isNotEmpty) return cached;
     final cands = <String>[
       if (key.startsWith('http')) key,
       if (item.type == MediaType.image) ...[item.full, item.url, ?item.preview],
@@ -897,13 +985,72 @@ class MediaCheck {
     if (ok == null && unsure != null) return unsure;
     if (ok == null && cands.isEmpty) return key.startsWith('http') ? key : null;
     // Wayback: try the original upload first, then the preview it was resized from.
-    for (final w in {if (item.url.startsWith('http')) item.url, if (key.startsWith('http')) key, ?item.preview}) {
-      if (ok != null) break;
-      ok = await wayback(w);
+    final origs = {if (item.url.startsWith('http')) item.url, if (key.startsWith('http')) key, ?item.preview};
+    var down = false;
+    for (final w in origs) {
+      if (ok != null || down) break;
+      try {
+        ok = await wayback(w);
+      } catch (_) {
+        down = true;
+      }
     }
+    // Then any other saved copy of the same file (another preview size or signature), from its index.
+    if (ok == null && !down && thorough) {
+      final found = await Future.wait(indexFiles(origs).map((f) async {
+        try {
+          return await waybackIndex(f);
+        } catch (_) {
+          down = true;
+          return null;
+        }
+      }));
+      ok = found.nonNulls.firstOrNull;
+    }
+    // No answer is not "no copy": don't remember the picture as gone.
+    if (ok == null && down) throw const WaybackDown();
     if (ok == null) debugPrint('hobee: media gone for ${post.id} (${cands.length} candidates tried)');
-    await writeCache(_cacheKey(key), ok ?? '');
+    await writeCache(_cacheKey(key), ok ?? _gone);
     return ok;
+  }
+
+  /// Pure: the picture files worth looking up in the Wayback index, without their query string (at most 2). Only
+  /// picture files: the index matches by prefix, so a bare page address would match unrelated things.
+  @visibleForTesting
+  static List<String> indexFiles(Iterable<String> urls) => {
+        for (final u in urls)
+          for (final b in [originalOf(u), unesc(u)])
+            if (RegExp(r'^https?://[^/?]+/[^?]+\.(jpe?g|png|gif|webp)(\?|$)', caseSensitive: false).hasMatch(b)) b.split('?').first,
+      }.take(2).toList();
+
+  static Future<String?> _waybackIndex(String file) async {
+    final http.Response r;
+    try {
+      r = await http.get(Uri.https('web.archive.org', '/cdx/search/cdx', {
+        'url': file.replaceFirst(RegExp(r'^https?://'), ''),
+        'matchType': 'prefix',
+        'filter': ['statuscode:200', 'mimetype:image/.*'],
+        'output': 'json',
+        'fl': 'timestamp,original',
+        'limit': '-5',
+      }), headers: {'User-Agent': _ua}).timeout(const Duration(seconds: 40));
+    } catch (_) {
+      throw const WaybackDown();
+    }
+    if (waybackBusy(r.statusCode)) throw const WaybackDown();
+    return r.statusCode == 200 ? fromWaybackIndex(r.body, file) : null;
+  }
+
+  /// Pure: the newest saved copy of [file] in an index reply ([header, [timestamp, original], …]), or null.
+  @visibleForTesting
+  static String? fromWaybackIndex(String body, String file) {
+    String path(String u) => u.split('?').first.replaceFirst(RegExp(r'^https?://'), '').replaceFirst(':80/', '/');
+    try {
+      for (final r in (jsonDecode(body) as List).skip(1).toList().reversed) {
+        if (path('${r[1]}') == path(file)) return 'https://web.archive.org/web/${r[0]}id_/${r[1]}';
+      }
+    } catch (_) {}
+    return null;
   }
 
   static List<String> _previews(Map d) {
@@ -963,11 +1110,21 @@ class MediaCheck {
     }
   }
 
+  /// Pure: an answer that says nothing about whether a copy exists.
+  @visibleForTesting
+  static bool waybackBusy(int status) => status == 429 || status >= 500;
+
+  /// After the Wayback Machine failed to answer, it's left alone for a minute (or until you tap a tile to retry).
+  static DateTime? _waybackDown;
+
   static Future<String?> _wayback(String url) async {
     if (url.isEmpty) return null;
+    final since = _waybackDown;
+    if (since != null && DateTime.now().difference(since) < const Duration(minutes: 1)) throw const WaybackDown();
     try {
       final r = await http.get(Uri.https('archive.org', '/wayback/available', {'url': url}), headers: {'User-Agent': _ua})
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 10));
+      if (waybackBusy(r.statusCode)) throw const WaybackDown();
       if (r.statusCode != 200) return null;
       final s = jsonDecode(r.body)['archived_snapshots']?['closest'];
       if (s == null || s['available'] != true) return null;
@@ -975,9 +1132,15 @@ class MediaCheck {
       final m = RegExp(r'^https?://web\.archive\.org/web/(\d+)/(.*)$').firstMatch('${s['url']}');
       return m == null ? '${s['url']}' : 'https://web.archive.org/web/${m.group(1)}id_/${m.group(2)}';
     } catch (_) {
-      return null;
+      _waybackDown = DateTime.now();
+      throw const WaybackDown();
     }
   }
+}
+
+/// The Wayback Machine didn't answer, so whether a picture is gone isn't known.
+class WaybackDown implements Exception {
+  const WaybackDown();
 }
 
 class SkippedCheck implements Exception {

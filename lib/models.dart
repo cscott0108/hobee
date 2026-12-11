@@ -19,13 +19,17 @@ class MediaItem {
   final int? width, height;
   /// Video length in seconds when the post JSON gives it (reddit_video.duration); null otherwise.
   final double? duration;
-  MediaItem(this.type, this.url, this.thumb, {this.hls, this.redditVideo = false, this.preview, this.width, this.height, this.duration});
+  /// The site of a video that only plays there (YouTube, Vimeo…); [url] is its page. Null for everything else.
+  final String? site;
+  /// Opens outside Hobees: nothing to stream, read a frame from or save.
+  bool get external => site != null;
+  MediaItem(this.type, this.url, this.thumb, {this.hls, this.redditVideo = false, this.preview, this.width, this.height, this.duration, this.site});
 
   /// width / height, or null when unknown.
   double? get aspect => (width ?? 0) > 0 && (height ?? 0) > 0 ? width! / height! : null;
 
   MediaItem withSize(int? w, int? h) =>
-      MediaItem(type, url, thumb, hls: hls, redditVideo: redditVideo, preview: preview, width: w, height: h, duration: duration);
+      MediaItem(type, url, thumb, hls: hls, redditVideo: redditVideo, preview: preview, width: w, height: h, duration: duration, site: site);
 
   /// URL the viewer and downloads should use.
   String get full => originalQuality.value || preview == null || preview!.isEmpty ? url : preview!;
@@ -209,6 +213,17 @@ List<MediaItem> _parseMedia(Map<String, dynamic> d0) {
     final rvp = d['preview']?['reddit_video_preview'];
     final backup = rvp is Map && rvp['fallback_url'] != null ? unesc(rvp['fallback_url']) : null;
     out.add(MediaItem(MediaType.video, url, th, preview: backup));
+    return out;
+  }
+
+  // YouTube, Vimeo, Twitch, TikTok, Dailymotion: a video tile that opens on its own site.
+  final ext = Embeds.external(url);
+  if (ext != null) {
+    final oe = (d['secure_media'] ?? d['media'])?['oembed'];
+    var th = thumb;
+    if (th.isEmpty && oe is Map && oe['thumbnail_url'] is String) th = unesc(oe['thumbnail_url']);
+    if (th.isEmpty) th = ext.poster ?? '';
+    out.add(MediaItem(MediaType.video, ext.url, th, site: ext.site));
     return out;
   }
 

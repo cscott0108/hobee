@@ -3,6 +3,7 @@ import 'clean_image.dart' show withRedditOriginals;
 import 'package:flutter/material.dart';
 import 'archive.dart';
 import 'models.dart';
+import 'public_sources.dart';
 import 'removed_media.dart';
 import 'video_poster.dart';
 
@@ -48,9 +49,9 @@ class _ArchiveImageState extends State<ArchiveImage> {
 
   // Only when the URLs we already have fail do we ask MediaCheck (originals, previews, Wayback). Probing every tile
   // up front meant hundreds of queued checks after a long scroll, and new tiles waited behind them.
-  void _check() {
+  void _check({bool thorough = false}) {
     if (_disposed || _f != null) return;
-    final f = MediaCheck.resolve(widget.post, widget.item, thumb: _thumbMode, wanted: () => !_disposed && mounted);
+    final f = MediaCheck.resolve(widget.post, widget.item, thumb: _thumbMode, thorough: thorough, wanted: () => !_disposed && mounted);
     setState(() { _f = f; });
   }
 
@@ -58,7 +59,7 @@ class _ArchiveImageState extends State<ArchiveImage> {
     await MediaCheck.forget(widget.post, widget.item, thumb: _thumbMode);
     if (!mounted) return;
     setState(() { _f = null; });
-    _check();
+    _check(thorough: true);
   }
 
   @override
@@ -80,10 +81,8 @@ class _ArchiveImageState extends State<ArchiveImage> {
         if (s.hasError) return GestureDetector(onTap: _recheck, child: _box(context, const Icon(Icons.refresh)));
         if (s.connectionState != ConnectionState.done) return _box(context, null);
         if (s.data == null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            MediaCheck.markGone(widget.post.id);
-            RemovedMedia.refused(widget.post); // a removed post moves to text
-          });
+          // No copy anywhere, the Wayback Machine included (only on a clear 404/410): the post moves to text.
+          WidgetsBinding.instance.addPostFrameCallback((_) => RemovedMedia.deleted(widget.post));
         }
         return s.data == null ? GestureDetector(onTap: _recheck, child: const MediaGone()) : _img(s.data!);
       },
@@ -266,6 +265,7 @@ class DeepStatusPanel extends StatelessWidget {
         final sourcesTitle = st.isEmpty ? '' : sourcesSummary(st, anyPosts);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (bulk) const LinearProgressIndicator(),
+          if (st.any(isLiveBlocked)) LiveBlockedNote(onTryAgain: onRetry),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
             child: Row(children: [
@@ -338,8 +338,39 @@ class DeepStatusPanel extends StatelessWidget {
   }
 }
 
+/// One calm line, instead of a list of source errors, while Reddit refuses live reads.
+class LiveBlockedNote extends StatelessWidget {
+  final VoidCallback onTryAgain;
+  const LiveBlockedNote({super.key, required this.onTryAgain});
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      key: const Key('live-blocked-note'),
+      padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
+      child: Row(children: [
+        Icon(Icons.inventory_2_outlined, size: 16, color: cs.onSurfaceVariant),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text('Reddit is blocking live reads, so these come from the archives and can be a few hours behind.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        ),
+        TextButton(
+          key: const Key('live-try-again'),
+          onPressed: () {
+            LiveGate.reset();
+            onTryAgain();
+          },
+          child: const Text('Try live again'),
+        ),
+      ]),
+    );
+  }
+}
+
 /// Friendly one-line reason for a source that did not answer.
 String friendlyError(String? e) {
+  if (e == liveBlocked) return 'blocked by Reddit for now, using archives';
   final t = (e ?? '').toLowerCase();
   if (t.contains('429') || t.contains('rate')) return 'busy right now, will work later';
   if (t.contains('403') || t.contains('blocked')) return 'blocked from this network';

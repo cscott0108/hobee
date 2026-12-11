@@ -504,7 +504,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const Divider(),
         const ListTile(dense: true, title: Text('No-login public sources (Deep Search)'),
-            subtitle: Text('Used when logged out, in order: Reddit JSON → Reddit RSS → Redlib → archives. Merged by post id.')),
+            subtitle: Text('Used when logged out, with the archives: Reddit JSON → Reddit RSS → Redlib. Skipped for 20 minutes when Reddit blocks them. Merged by post id.')),
         ValueListenableBuilder(
           valueListenable: RedlibConfig.rssEnabled,
           builder: (_, on, _) => SwitchListTile(

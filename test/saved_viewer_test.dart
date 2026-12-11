@@ -19,6 +19,7 @@ void main() {
     expect(p.imageProvider, isA<FileImage>());
     expect((p.imageProvider as FileImage).file.path, img.path);
     expect(p.width, 2000);
+    expect(p.height, 2000); // tall pictures are capped too
     expect((gridThumbProvider(vid.thumb!) as ResizeImage).imageProvider, isA<FileImage>());
   });
 
@@ -41,6 +42,9 @@ void main() {
     ));
     await t.pump();
     expect(find.byType(PhotoView), findsOneWidget, reason: 'pinch and double-tap zoom come from PhotoView');
+    final pv = t.widget<PhotoView>(find.byType(PhotoView));
+    expect(pv.strictScale, isTrue, reason: 'a pinch stops at the zoom limit');
+    expect(pv.filterQuality, isNot(anyOf(isNull, FilterQuality.none)), reason: 'smooth, not hard squares, when zoomed in');
     expect(find.byKey(const Key('gallery-share')), findsOneWidget);
     expect(find.byTooltip('Download'), findsNothing, reason: 'saved items show the gallery buttons instead');
     expect(find.text('r/pics'), findsOneWidget, reason: 'the subreddit chip still shows');

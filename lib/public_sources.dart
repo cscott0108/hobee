@@ -54,6 +54,26 @@ class RedlibConfig {
   }
 }
 
+/// Remembers that live Reddit refused Hobees, so the next profiles skip it and go straight to the archives instead
+/// of waiting on requests that will fail again. Asked again after [pause], or on "Try live again".
+class LiveGate {
+  static const pause = Duration(minutes: 20);
+  static DateTime? _until;
+  @visibleForTesting
+  static DateTime Function() now = DateTime.now;
+
+  /// When Reddit is asked again; null when it isn't being skipped.
+  static DateTime? get until => _until != null && now().isBefore(_until!) ? _until : null;
+  static bool get skip => until != null;
+
+  static void block() => _until = now().add(pause);
+  static void reset() => _until = null;
+
+  /// Did Reddit's own listing refuse apps (403, 429, a block page)? Not a flaky connection, and not a 404: that can
+  /// be one deleted user.
+  static bool isRefusal(String why) => RegExp(r'HTTP (401|403|429|451)|HTML page').hasMatch(why);
+}
+
 String _snip(String b) => bodySnippet(b);
 
 String _unhtml(String s) => s
@@ -65,11 +85,11 @@ String _unhtml(String s) => s
     .replaceAll('&#38;', '&')
     .replaceAll('&amp;', '&');
 
-Future<http.Response> _get(Uri u, String ua, String accept) async {
+Future<http.Response> _get(Uri u, String ua, String accept, {Duration limit = const Duration(seconds: 20)}) async {
   try {
-    return await http.get(u, headers: {'User-Agent': ua, 'Accept': accept}).timeout(const Duration(seconds: 20));
+    return await http.get(u, headers: {'User-Agent': ua, 'Accept': accept}).timeout(limit);
   } on TimeoutException {
-    throw PublicFail('timed out', 'No response in 20 s from ${u.host}');
+    throw PublicFail('timed out', 'No response in ${limit.inSeconds} s from ${u.host}');
   } catch (e) {
     throw PublicFail('network error', '$e');
   }
@@ -116,12 +136,14 @@ class RedditRss {
       throw PublicFail('rate-limited (HTTP 429)', 'Reddit asked to wait; skipping RSS until ${shortTime(until)}');
     }
     final u = Uri.https('www.reddit.com', '/user/$name/submitted/.rss', {'limit': '100', 'sort': 'new', 'after': ?after});
-    var r = await _get(u, ua, 'application/atom+xml');
+    var r = await _get(u, ua, 'application/atom+xml', limit: const Duration(seconds: 10));
     if (r.statusCode == 429) {
-      // Honour Retry-After once, then give up quietly and stay off RSS for a while.
+      // A short Retry-After is honoured once; a long one means "not now", so the page doesn't wait for it.
       final wait = retryAfter(r.headers['retry-after']);
-      await Future.delayed(Duration(seconds: wait));
-      r = await _get(u, ua, 'application/atom+xml');
+      if (wait <= 5) {
+        await Future.delayed(Duration(seconds: wait));
+        r = await _get(u, ua, 'application/atom+xml', limit: const Duration(seconds: 10));
+      }
       if (r.statusCode == 429) _blockedUntil = DateTime.now().add(Duration(seconds: retryAfter(r.headers['retry-after']) * 20));
     }
     _check(r, u);
@@ -227,13 +249,18 @@ class Redlib {
     return t.contains('not a bot') || t.contains('verifying your browser') || t.contains('anubis');
   }
 
-  /// Tries the preferred instance, then the next ones, until one returns a real listing.
+  /// One instance's time limit, and when to stop trying further ones: a stalled one shouldn't hold the page.
+  static const instanceLimit = Duration(seconds: 8), budget = Duration(seconds: 16);
+
+  /// Tries the preferred instance, then the next ones, until one returns a real listing or [budget] is used up.
   static Future<PublicPage> page(String name, String? after, String ua) async {
     final fails = <String>[];
+    final sw = Stopwatch()..start();
     for (final base in RedlibConfig.order) {
+      if (sw.elapsed > budget) break;
       final u = Uri.parse('$base/user/$name/submitted').replace(queryParameters: {'sort': 'new', 'after': ?after});
       try {
-        final r = await _get(u, ua, 'text/html');
+        final r = await _get(u, ua, 'text/html', limit: instanceLimit);
         _check(r, u);
         if (Redlib.isChallenge(r.body)) {
           throw PublicFail('bot check page', 'from $u\n${_snip(r.body)}');

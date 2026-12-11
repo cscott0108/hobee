@@ -421,7 +421,7 @@ class Db {
     await d.insert('phash', {'url': url, 'hash': hash}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  /// Cached media resolution: '' = gone, otherwise working URL. null = not checked (or stale after 14 days).
+  /// Cached media resolution: 'gone' ('' in older versions), '?' = check again, otherwise working URL. null = not checked (or stale after 14 days).
   static Future<String?> mediaStatus(String url) async {
     final d = await db;
     final r = await d.query('media_check', where: 'url=?', whereArgs: [url]);

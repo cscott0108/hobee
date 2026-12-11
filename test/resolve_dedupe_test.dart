@@ -38,6 +38,7 @@ void main() {
     MediaCheck.readCache = (k) async => cache[k];
     MediaCheck.writeCache = (k, v) async => cache[k] = v;
     MediaCheck.wayback = (_) async => null;
+    MediaCheck.waybackIndex = (_) async => null;
   });
 
   test('deleted preview that answers 206 to a Range request is not trusted (the v1.3.6 bug)', () async {
@@ -65,6 +66,75 @@ void main() {
     MediaCheck.wayback = (u) async => u.contains('i.redd.it') ? 'https://web.archive.org/web/1id_/$u' : null;
     final p = post('a3', img('waybackonly1'));
     expect(await MediaCheck.resolve(p, p.media.first), startsWith('https://web.archive.org/'));
+  });
+
+  test('when the exact address was never archived, another saved copy of the same file is used', () async {
+    MediaCheck.client = () => MockClient((rq) async => http.Response('', 404));
+    MediaCheck.waybackIndex = (u) async => u == 'https://preview.redd.it/waybackindex.jpeg' ? 'https://web.archive.org/web/2id_/$u' : null;
+    final p = post('a5', img('waybackindex'));
+    expect(await MediaCheck.resolve(p, p.media.first, thorough: true), 'https://web.archive.org/web/2id_/https://preview.redd.it/waybackindex.jpeg');
+  });
+
+  test('Wayback outage: not remembered as gone, and found once it answers again', () async {
+    MediaCheck.client = () => MockClient((rq) async => http.Response('', 404));
+    final p = post('a6', img('waybackdown1'));
+    for (final index in [false, true]) {
+      // The index is only asked on a tap (thorough).
+      MediaCheck.wayback = (_) async => index ? null : throw const WaybackDown();
+      MediaCheck.waybackIndex = (_) async => throw const WaybackDown();
+      await expectLater(MediaCheck.resolve(p, p.media.first, thorough: index), throwsA(isA<WaybackDown>()));
+      expect(cache, isEmpty);
+      expect(MediaCheck.gone.value, isEmpty);
+    }
+    MediaCheck.wayback = (u) async => 'https://web.archive.org/web/1id_/$u';
+    expect(await MediaCheck.resolve(p, p.media.first), startsWith('https://web.archive.org/'));
+  });
+
+  test('gone is remembered when Wayback answered; a gone saved by an older version is checked again', () async {
+    var probes = 0;
+    MediaCheck.client = () => MockClient((rq) async {
+          probes++;
+          return http.Response('', 404);
+        });
+    final p = post('a7', img('oldgoneentry'));
+    cache['v3|${p.media.first.full}'] = '';
+    expect(await MediaCheck.resolve(p, p.media.first), isNull);
+    expect(probes, greaterThan(0));
+    MediaCheck.reset();
+    probes = 0;
+    expect(await MediaCheck.resolve(p, p.media.first), isNull);
+    expect(probes, 0);
+  });
+
+  test('the slow Wayback index is only asked on a tap', () async {
+    MediaCheck.client = () => MockClient((rq) async => http.Response('', 404));
+    var asked = 0;
+    MediaCheck.waybackIndex = (_) async {
+      asked++;
+      return null;
+    };
+    final p = post('a8', img('indexontap12'));
+    expect(await MediaCheck.resolve(p, p.media.first), isNull);
+    expect(asked, 0);
+    await MediaCheck.forget(p, p.media.first);
+    expect(await MediaCheck.resolve(p, p.media.first, thorough: true), isNull);
+    expect(asked, greaterThan(0));
+  });
+
+  test('wayback: 429 and 5xx are no answer, 404 and 403 are', () {
+    expect([429, 500, 503].every(MediaCheck.waybackBusy), isTrue);
+    expect([200, 403, 404].any(MediaCheck.waybackBusy), isFalse);
+  });
+
+  test('wayback index: picture files only, and only copies of that very file', () {
+    expect(MediaCheck.indexFiles(['https://preview.redd.it/abcdefghij12.jpg?width=640&amp;s=x']),
+        ['https://i.redd.it/abcdefghij12.jpg', 'https://preview.redd.it/abcdefghij12.jpg']);
+    expect(MediaCheck.indexFiles(['https://imgur.com/a/abc', 'https://example.com/']), isEmpty);
+    const body = '[["timestamp","original"],["20240101000000","https://preview.redd.it/a.jpg?width=640"],'
+        '["20250202000000","http://preview.redd.it:80/a.jpg?x=1"],["20260202000000","https://preview.redd.it/a.jpg.html"]]';
+    expect(MediaCheck.fromWaybackIndex(body, 'https://preview.redd.it/a.jpg'),
+        'https://web.archive.org/web/20250202000000id_/http://preview.redd.it:80/a.jpg?x=1');
+    expect(MediaCheck.fromWaybackIndex('not json', 'https://preview.redd.it/a.jpg'), isNull);
   });
 
   test('forget lets a retry check again', () async {
