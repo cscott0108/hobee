@@ -80,6 +80,10 @@ class ProviderStatus {
 
 final archiveStatus = ValueNotifier<List<ProviderStatus>>([]);
 
+/// The one status row shown for live Reddit (JSON, RSS, Redlib) while it refuses Hobees (see [LiveGate]).
+const liveLabel = 'Live Reddit', liveBlocked = 'blocked by Reddit';
+bool isLiveBlocked(ProviderStatus s) => s.provider == null && s.error == liveBlocked;
+
 class ArchiveError implements Exception {
   final String message;
   ArchiveError(this.message);
@@ -428,8 +432,8 @@ class Archive {
     // Live Reddit (OAuth when logged in, else the public JSON listing): marks posts still present
     // and covers very recent posts the archives haven't ingested yet.
     // Capped: a stalled Reddit/RSS/Redlib request must never keep the profile spinning.
-    final (liveIds, liveStatuses, liveDone) = await liveF.timeout(const Duration(seconds: 45),
-        onTimeout: () => (<String>{}, [const ProviderStatus(null, name: 'Reddit live', error: 'timed out', detail: 'No live listing in 45 s')], false));
+    final (liveIds, liveStatuses, liveDone) = await liveF.timeout(const Duration(seconds: 30),
+        onTimeout: () => (<String>{}, [const ProviderStatus(null, name: 'Reddit live', error: 'timed out', detail: 'No live listing in 30 s')], false));
     statuses.addAll(liveStatuses);
     archiveStatus.value = statuses;
     final bad = statuses.where((s) => !s.ok).toList();
@@ -492,6 +496,12 @@ class Archive {
         rows = [for (final c in (j['data']['children'] as List)) if (c['kind'] == 't3') Map<String, dynamic>.from(c['data'])];
         next = j['data']['after'] as String?;
       } catch (_) {}
+    } else if (LiveGate.until case final until?) {
+      // Refused a moment ago: the archives carry the page. Reported as finished, as a refusal always was, so
+      // "Load all" ends when the archives do.
+      return (<String>{}, [
+        ProviderStatus(null, name: liveLabel, error: liveBlocked, detail: 'Skipped: Reddit refused a moment ago. Asked again after ${shortTime(until)}.')
+      ], true);
     } else {
       // 1) Reddit public JSON
       try {
@@ -535,7 +545,14 @@ class Archive {
         }
       }
     }
-    if (rows == null) return (<String>{}, statuses, true);
+    if (rows == null) {
+      if (statuses.any((s) => s.label == 'Reddit JSON' && LiveGate.isRefusal(s.error ?? ''))) {
+        LiveGate.block();
+        final why = statuses.map((s) => '${s.label}: ${s.error}\n${s.detail ?? ''}').join('\n\n');
+        return (<String>{}, [ProviderStatus(null, name: liveLabel, error: liveBlocked, detail: why)], true);
+      }
+      return (<String>{}, statuses, true);
+    }
     final live = <Post>[];
     for (final d in rows) {
       if (sub != null && '${d['subreddit']}'.toLowerCase() != sub.toLowerCase()) continue;
@@ -695,6 +712,7 @@ class Archive {
 
   /// Public about.json: karma, adult profile flag, suspended. Null when Reddit blocks the read.
   static Future<({int post, int comment, int total, bool nsfw, bool suspended})?> about(String name) async {
+    if (LiveGate.skip) return null;
     try {
       final u = Uri.https('www.reddit.com', '/user/$name/about.json', {'raw_json': '1'});
       await _pace(u.host);
@@ -719,6 +737,7 @@ class Archive {
 
   /// Avatar from the public about.json; null when Reddit blocks or the user has none.
   static Future<String?> avatar(String name) async {
+    if (LiveGate.skip) return null;
     try {
       final u = Uri.https('www.reddit.com', '/user/$name/about.json', {'raw_json': '1'});
       await _pace(u.host);
@@ -739,9 +758,9 @@ class Archive {
     await _pace(u.host);
     final http.Response r;
     try {
-      r = await http.get(u, headers: {'User-Agent': _ua, 'Accept': 'application/json'}).timeout(const Duration(seconds: 20));
+      r = await http.get(u, headers: {'User-Agent': _ua, 'Accept': 'application/json'}).timeout(const Duration(seconds: 10));
     } on TimeoutException {
-      throw _Unavailable('timed out', 'No response in 20 s from ${u.host}');
+      throw _Unavailable('timed out', 'No response in 10 s from ${u.host}');
     } catch (e) {
       throw _Unavailable('network error', '$e');
     }

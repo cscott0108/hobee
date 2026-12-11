@@ -3,6 +3,7 @@ import 'clean_image.dart' show withRedditOriginals;
 import 'package:flutter/material.dart';
 import 'archive.dart';
 import 'models.dart';
+import 'public_sources.dart';
 import 'removed_media.dart';
 import 'video_poster.dart';
 
@@ -266,6 +267,7 @@ class DeepStatusPanel extends StatelessWidget {
         final sourcesTitle = st.isEmpty ? '' : sourcesSummary(st, anyPosts);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (bulk) const LinearProgressIndicator(),
+          if (st.any(isLiveBlocked)) LiveBlockedNote(onTryAgain: onRetry),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
             child: Row(children: [
@@ -338,8 +340,39 @@ class DeepStatusPanel extends StatelessWidget {
   }
 }
 
+/// One calm line, instead of a list of source errors, while Reddit refuses live reads.
+class LiveBlockedNote extends StatelessWidget {
+  final VoidCallback onTryAgain;
+  const LiveBlockedNote({super.key, required this.onTryAgain});
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      key: const Key('live-blocked-note'),
+      padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
+      child: Row(children: [
+        Icon(Icons.inventory_2_outlined, size: 16, color: cs.onSurfaceVariant),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text('Reddit is blocking live reads, so these come from the archives and can be a few hours behind.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        ),
+        TextButton(
+          key: const Key('live-try-again'),
+          onPressed: () {
+            LiveGate.reset();
+            onTryAgain();
+          },
+          child: const Text('Try live again'),
+        ),
+      ]),
+    );
+  }
+}
+
 /// Friendly one-line reason for a source that did not answer.
 String friendlyError(String? e) {
+  if (e == liveBlocked) return 'blocked by Reddit for now, using archives';
   final t = (e ?? '').toLowerCase();
   if (t.contains('429') || t.contains('rate')) return 'busy right now, will work later';
   if (t.contains('403') || t.contains('blocked')) return 'blocked from this network';
