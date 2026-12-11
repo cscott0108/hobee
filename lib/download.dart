@@ -145,6 +145,7 @@ class Downloader {
   /// Downloads one media item and saves it where Settings → Save to says: the private Hobees gallery
   /// (default) or the phone's Pictures / Movies with a plain timestamp name. Nothing names the source.
   static Future<String> save(MediaItem m, Post post, {int? profile}) async {
+    if (m.external) throw ExternalVideo(m.site!);
     final (file, ext, mime, video) = await _prepare(m);
     final r = await store(file, ext: ext, mime: mime, video: video, item: m, post: post, profile: profile);
     // Remember what it looked like, so a later download of the same picture can be flagged.
@@ -352,4 +353,12 @@ String? bestDashVideo(String mpd, String base) {
     }
   }
   return best;
+}
+
+/// A video that only plays on its own site: there is no file to save.
+class ExternalVideo implements Exception {
+  final String site;
+  const ExternalVideo(this.site);
+  @override
+  String toString() => 'it plays on $site, so there is no file to save';
 }

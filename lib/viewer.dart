@@ -81,7 +81,7 @@ class _ViewerState extends State<Viewer> {
     if (mounted) setState(() {});
   }
 
-  bool _isVideo(int i) => widget.entries[i].item.type == MediaType.video;
+  bool _isVideo(int i) => widget.entries[i].item.type == MediaType.video && !widget.entries[i].item.external;
 
   /// Videos take every tap (to show their controls), so the panels follow the controls instead.
   void _videoUi() {
@@ -231,6 +231,8 @@ class _ViewerState extends State<Viewer> {
               foregroundColor: Colors.white,
               title: Text(e.post.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
               actions: widget.actions?.call(context, e) ?? [
+                // A video on its own site has no file to save.
+                if (!e.item.external)
                 ListenableBuilder(
                   listenable: Listenable.merge([Downloaded.urls, Downloader.active, Downloader.bulk]),
                   builder: (_, _) => Downloader.active.value.contains(e.item.url) && !Downloader.bulk.value.contains(e.post.id)
@@ -311,6 +313,7 @@ class _ViewerState extends State<Viewer> {
             itemBuilder: (_, i) {
               final it = widget.entries[i].item;
               final gid = widget.local || widget.entries[i].index != 0 ? null : widget.entries[i].post.id;
+              if (it.external) return ExternalVideoPage(item: it);
               if (it.type == MediaType.video) {
                 final post = widget.entries[i].post;
                 return VideoPage(item: it, active: i == cur, onRemoved: widget.local ? null : (code) => RemovedMedia.dead(post, code));

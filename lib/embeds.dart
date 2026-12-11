@@ -54,6 +54,30 @@ class Embeds {
     return b == null ? null : '$b/HLSPlaylist.m3u8';
   }
 
+  /// A video that only plays on its own site: the site, the page to open and a poster when one can be derived.
+  /// Null for anything Hobees plays itself.
+  static ({String site, String url, String? poster})? external(String url) {
+    final u = url.trim();
+    bool has(String re) => RegExp(re, caseSensitive: false).hasMatch(u);
+    final yt = RegExp(r'^https?://(?:(?:www|m|music)\.)?(?:youtube\.com/(?:watch\?(?:[^#]*&)?v=|shorts/|embed/|live/|v/)|youtube-nocookie\.com/embed/|youtu\.be/)([A-Za-z0-9_-]{11})',
+            caseSensitive: false)
+        .firstMatch(u);
+    if (yt != null) {
+      final id = yt.group(1)!;
+      return (site: 'YouTube', url: 'https://www.youtube.com/watch?v=$id', poster: 'https://i.ytimg.com/vi/$id/hqdefault.jpg');
+    }
+    final site = has(r'^https?://(?:www\.|player\.)?vimeo\.com/(?:video/)?\d+')
+        ? 'Vimeo'
+        : has(r'^https?://(?:clips\.twitch\.tv/|(?:www\.|m\.)?twitch\.tv/(?:videos/|[^/]+/(?:clip|videos?)/))')
+            ? 'Twitch'
+            : has(r'^https?://(?:(?:www|m)\.tiktok\.com/@[^/]+/video/|tiktok\.com/@[^/]+/video/|v[mt]\.tiktok\.com/|(?:www\.)?tiktok\.com/t/)')
+                ? 'TikTok'
+                : has(r'^https?://(?:www\.)?(?:dailymotion\.com/video/|dai\.ly/)')
+                    ? 'Dailymotion'
+                    : null;
+    return site == null ? null : (site: site, url: u, poster: null);
+  }
+
   static bool needsResolve(String url) => redgifsId(url) != null && !url.contains('.mp4') || streamableId(url) != null;
 
   static Future<String> _redgifsToken({bool fresh = false}) async {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'embeds.dart';
 import 'models.dart';
@@ -11,6 +12,39 @@ import 'net_guard.dart';
 import 'saved.dart';
 import 'screen_awake.dart';
 import 'video_poster.dart';
+
+/// Opens an outside video in its own app or the browser (replaceable in tests).
+Future<bool> Function(Uri url) openExternal = (u) => launchUrl(u, mode: LaunchMode.externalApplication);
+
+/// Viewer page of a video that only plays on its own site: its poster and a button that opens it there.
+class ExternalVideoPage extends StatelessWidget {
+  final MediaItem item;
+  const ExternalVideoPage({super.key, required this.item});
+
+  Future<void> _open(BuildContext context) async {
+    final m = ScaffoldMessenger.maybeOf(context);
+    var ok = false;
+    try {
+      ok = await openExternal(Uri.parse(item.url));
+    } catch (_) {}
+    if (!ok) m?.showSnackBar(SnackBar(content: Text('Could not open ${item.site}')));
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+        if (item.thumb.startsWith('http'))
+          Image.network(item.thumb, fit: BoxFit.contain, headers: const {'User-Agent': Embeds.ua}, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+        const ColoredBox(color: Color(0x80000000)),
+        Center(
+          child: FilledButton.icon(
+            key: const Key('external-open'),
+            onPressed: () => _open(context),
+            icon: const Icon(Icons.play_arrow),
+            label: Text('Watch on ${item.site}'),
+          ),
+        ),
+      ]);
+}
 
 /// Player settings, saved.
 class VideoPrefs {
