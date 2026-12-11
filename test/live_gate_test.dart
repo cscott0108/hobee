@@ -88,7 +88,7 @@ void main() {
     expect(LiveGate.skip, isFalse);
   });
 
-  test('the archive's posts are saved before live Reddit answers, so the page fills at once', () async {
+  test("the archive's posts are saved before live Reddit answers, so the page fills at once", () async {
     final reddit = Completer<void>();
     final row = '{"data":[{"id":"early1","title":"t","subreddit":"s","author":"early_user","permalink":"/p",'
         '"created_utc":1765000000,"url":"https://i.redd.it/early1.jpg","post_hint":"image"}]}';
