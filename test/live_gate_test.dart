@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/archive.dart';
 import 'package:hobee/archive_ui.dart';
+import 'package:hobee/db.dart';
 import 'package:hobee/public_sources.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -84,5 +86,34 @@ void main() {
     await t.tap(find.byKey(const Key('live-try-again')));
     expect(retries, 1);
     expect(LiveGate.skip, isFalse);
+  });
+
+  test('the archive's posts are saved before live Reddit answers, so the page fills at once', () async {
+    final reddit = Completer<void>();
+    final row = '{"data":[{"id":"early1","title":"t","subreddit":"s","author":"early_user","permalink":"/p",'
+        '"created_utc":1765000000,"url":"https://i.redd.it/early1.jpg","post_hint":"image"}]}';
+    ({String source, int at})? seen;
+    var savedBeforeLive = 0;
+    void listen() => seen = pageSaved.value;
+    pageSaved.addListener(listen);
+    addTearDown(() => pageSaved.removeListener(listen));
+    final load = http.runWithClient(
+        () => Archive.fetchMore('deep:early_user'),
+        () => MockClient((r) async {
+              if (r.url.host == 'www.reddit.com') {
+                await reddit.future; // live Reddit is slow
+                return http.Response('no', 403);
+              }
+              return http.Response(r.url.queryParameters['author'] == 'early_user' ? row : '{"data":[]}', 200);
+            }));
+    for (var i = 0; i < 100 && seen == null; i++) {
+      await Future.delayed(const Duration(milliseconds: 10));
+    }
+    expect(seen?.source, 'deep:early_user', reason: 'saved while live Reddit is still being asked');
+    savedBeforeLive = await Db.count('deep:early_user');
+    reddit.complete();
+    await load;
+    expect(savedBeforeLive, 1);
+    expect(await Db.count('deep:early_user'), 1);
   });
 }

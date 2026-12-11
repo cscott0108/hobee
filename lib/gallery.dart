@@ -215,6 +215,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     Following.version.addListener(_followingSaved);
     followingKind.addListener(_rebuildSoon);
     MediaCheck.gone.addListener(_goneChanged);
+    pageSaved.addListener(_pageSaved);
     dateRange.addListener(_seek);
     Viewed.names.addListener(_viewedChanged);
     Viewed.hide.addListener(_viewedChanged);
@@ -246,6 +247,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     _folT?.cancel();
     _rebuildT?.cancel();
     MediaCheck.gone.removeListener(_goneChanged);
+    pageSaved.removeListener(_pageSaved);
     _goneT?.cancel();
     dateRange.removeListener(_seek);
     sc.dispose();
@@ -395,6 +397,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
     } finally {
       if (mounted) setState(() => _dbLoading = false);
     }
+  }
+
+  /// This page's archive posts were saved while live Reddit is still being asked: show them now.
+  void _pageSaved() {
+    final v = pageSaved.value;
+    if (v == null || !_active || !mounted || v.source != effectiveSource() || _dbLoading || _matchKey != null) return;
+    _anchor = true;
+    _fromDb();
   }
 
   Timer? _goneT;

@@ -80,6 +80,10 @@ class ProviderStatus {
 
 final archiveStatus = ValueNotifier<List<ProviderStatus>>([]);
 
+/// A user or subreddit page saved archive posts before its page load finished (live Reddit was still being
+/// asked), so the grid can show them at once.
+final pageSaved = ValueNotifier<({String source, int at})?>(null);
+
 /// The one status row shown for live Reddit (JSON, RSS, Redlib) while it refuses Hobees (see [LiveGate]).
 const liveLabel = 'Live Reddit', liveBlocked = 'blocked by Reddit';
 bool isLiveBlocked(ProviderStatus s) => s.provider == null && s.error == liveBlocked;
@@ -429,6 +433,24 @@ class Archive {
       }
     }
     final bad0 = statuses.where((s) => !s.ok).length;
+    final known = await Db.liveIds(source);
+    final thin = await Db.thinIds(source);
+    List<Post> build(Set<String> live) {
+      final out = <Post>[];
+      for (final r in byId.values) {
+        r['_hobee_live'] = known.contains(r['id']) || live.contains(r['id']);
+        final p = Post.fromJson(r);
+        if (p != null) out.add(p);
+      }
+      return out;
+    }
+    bool fresh(Post p) => !known.contains(p.id) || thin.contains(p.id);
+    // The archive's posts go in now, so the page fills while live Reddit (up to 30 s) is still being asked. Its
+    // answer then marks the ones still on Reddit.
+    if (byId.isNotEmpty) {
+      await Db.savePosts(source, build(const {}).where(fresh).toList());
+      pageSaved.value = (source: source, at: DateTime.now().microsecondsSinceEpoch);
+    }
     // Live Reddit (OAuth when logged in, else the public JSON listing): marks posts still present
     // and covers very recent posts the archives haven't ingested yet.
     // Capped: a stalled Reddit/RSS/Redlib request must never keep the profile spinning.
@@ -442,16 +464,9 @@ class Archive {
       throw ArchiveError('No archive reachable: ${archiveNote.value}');
     }
 
-    final known = await Db.liveIds(source);
-    final posts = <Post>[];
-    for (final r in byId.values) {
-      r['_hobee_live'] = known.contains(r['id']) || liveIds.contains(r['id']);
-      final p = Post.fromJson(r);
-      if (p != null) posts.add(p);
-    }
+    final posts = build(liveIds);
     // Full archive JSON may replace thin RSS/Redlib copies (keeps the live flag set above).
-    final thin = await Db.thinIds(source);
-    await Db.savePosts(source, posts.where((p) => !known.contains(p.id) || thin.contains(p.id)).toList());
+    await Db.savePosts(source, posts.where(fresh).toList());
     // Archive cursor advances when at least one provider answered (a rate-limited PullPush must not
     // freeze paging on the same page). If every provider failed, the old cursor is kept for a retry
     // and the search is NOT marked finished.
