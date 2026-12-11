@@ -819,6 +819,7 @@ class MediaCheck {
   static final Map<String, _Job> _inflight = {};
   /// A single check never holds a slot longer than this (a slow Wayback or a stalled socket used to).
   static Duration checkTimeout = const Duration(seconds: 25);
+  static const thoroughTimeout = Duration(seconds: 75);
   // Seams for tests.
   @visibleForTesting
   static http.Client Function() client = http.Client.new;
@@ -901,7 +902,8 @@ class MediaCheck {
   /// that scrolled off returns false so its queued check is skipped). Fails with [WaybackDown] when no copy was
   /// found but the Wayback Machine couldn't be asked. That, timeouts and skips are never cached, so the
   /// next time the tile shows up it simply checks again.
-  static Future<String?> resolve(Post post, MediaItem item, {bool thumb = false, bool Function()? wanted}) {
+  /// [thorough] (a tap on the tile) also searches the Wayback index, which can take half a minute.
+  static Future<String?> resolve(Post post, MediaItem item, {bool thumb = false, bool thorough = false, bool Function()? wanted}) {
     final k = _keyOf(post, item, thumb);
     final id = '$thumb|$k';
     final job = _inflight[id];
@@ -912,7 +914,7 @@ class MediaCheck {
     final j = _Job();
     if (wanted != null) j.wanted.add(wanted);
     _inflight[id] = j;
-    j.future = _limit(() => _resolve(post, item, k).timeout(checkTimeout), j.isWanted).then((u) {
+    j.future = _limit(() => _resolve(post, item, k, thorough).timeout(thorough ? thoroughTimeout : checkTimeout), j.isWanted).then((u) {
       if (u == null) markGone(post.id);
       return u;
     }, onError: (Object e) {
@@ -931,7 +933,7 @@ class MediaCheck {
   static String _cacheKey(String k) => 'v3|$k';
   static const _gone = 'gone';
 
-  static Future<String?> _resolve(Post post, MediaItem item, String key) async {
+  static Future<String?> _resolve(Post post, MediaItem item, String key, bool thorough) async {
     final cached = await readCache(_cacheKey(key));
     // '' is how older versions saved gone, also when the Wayback Machine was down: check those again.
     if (cached == _gone) return null;
@@ -973,7 +975,7 @@ class MediaCheck {
       }
     }
     // Then any other saved copy of the same file (another preview size or signature), from its index.
-    if (ok == null && !down) {
+    if (ok == null && !down && thorough) {
       final found = await Future.wait(indexFiles(origs).map((f) async {
         try {
           return await waybackIndex(f);
@@ -1010,7 +1012,7 @@ class MediaCheck {
         'output': 'json',
         'fl': 'timestamp,original',
         'limit': '-5',
-      }), headers: {'User-Agent': _ua}).timeout(const Duration(seconds: 8));
+      }), headers: {'User-Agent': _ua}).timeout(const Duration(seconds: 40));
     } catch (_) {
       throw const WaybackDown();
     }

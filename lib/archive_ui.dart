@@ -49,9 +49,9 @@ class _ArchiveImageState extends State<ArchiveImage> {
 
   // Only when the URLs we already have fail do we ask MediaCheck (originals, previews, Wayback). Probing every tile
   // up front meant hundreds of queued checks after a long scroll, and new tiles waited behind them.
-  void _check() {
+  void _check({bool thorough = false}) {
     if (_disposed || _f != null) return;
-    final f = MediaCheck.resolve(widget.post, widget.item, thumb: _thumbMode, wanted: () => !_disposed && mounted);
+    final f = MediaCheck.resolve(widget.post, widget.item, thumb: _thumbMode, thorough: thorough, wanted: () => !_disposed && mounted);
     setState(() { _f = f; });
   }
 
@@ -59,7 +59,7 @@ class _ArchiveImageState extends State<ArchiveImage> {
     await MediaCheck.forget(widget.post, widget.item, thumb: _thumbMode);
     if (!mounted) return;
     setState(() { _f = null; });
-    _check();
+    _check(thorough: true);
   }
 
   @override

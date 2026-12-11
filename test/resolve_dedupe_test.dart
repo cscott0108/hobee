@@ -72,16 +72,17 @@ void main() {
     MediaCheck.client = () => MockClient((rq) async => http.Response('', 404));
     MediaCheck.waybackIndex = (u) async => u == 'https://preview.redd.it/waybackindex.jpeg' ? 'https://web.archive.org/web/2id_/$u' : null;
     final p = post('a5', img('waybackindex'));
-    expect(await MediaCheck.resolve(p, p.media.first), 'https://web.archive.org/web/2id_/https://preview.redd.it/waybackindex.jpeg');
+    expect(await MediaCheck.resolve(p, p.media.first, thorough: true), 'https://web.archive.org/web/2id_/https://preview.redd.it/waybackindex.jpeg');
   });
 
   test('Wayback outage: not remembered as gone, and found once it answers again', () async {
     MediaCheck.client = () => MockClient((rq) async => http.Response('', 404));
     final p = post('a6', img('waybackdown1'));
     for (final index in [false, true]) {
+      // The index is only asked on a tap (thorough).
       MediaCheck.wayback = (_) async => index ? null : throw const WaybackDown();
       MediaCheck.waybackIndex = (_) async => throw const WaybackDown();
-      await expectLater(MediaCheck.resolve(p, p.media.first), throwsA(isA<WaybackDown>()));
+      await expectLater(MediaCheck.resolve(p, p.media.first, thorough: index), throwsA(isA<WaybackDown>()));
       expect(cache, isEmpty);
       expect(MediaCheck.gone.value, isEmpty);
     }
@@ -103,6 +104,21 @@ void main() {
     probes = 0;
     expect(await MediaCheck.resolve(p, p.media.first), isNull);
     expect(probes, 0);
+  });
+
+  test('the slow Wayback index is only asked on a tap', () async {
+    MediaCheck.client = () => MockClient((rq) async => http.Response('', 404));
+    var asked = 0;
+    MediaCheck.waybackIndex = (_) async {
+      asked++;
+      return null;
+    };
+    final p = post('a8', img('indexontap12'));
+    expect(await MediaCheck.resolve(p, p.media.first), isNull);
+    expect(asked, 0);
+    await MediaCheck.forget(p, p.media.first);
+    expect(await MediaCheck.resolve(p, p.media.first, thorough: true), isNull);
+    expect(asked, greaterThan(0));
   });
 
   test('wayback: 429 and 5xx are no answer, 404 and 403 are', () {
