@@ -974,10 +974,14 @@ class MediaCheck {
     }
     // Then any other saved copy of the same file (another preview size or signature), from its index.
     if (ok == null && !down) {
-      final found = await Future.wait(indexFiles(origs).map((f) => waybackIndex(f).catchError((Object _) {
-            down = true;
-            return null;
-          })));
+      final found = await Future.wait(indexFiles(origs).map((f) async {
+        try {
+          return await waybackIndex(f);
+        } catch (_) {
+          down = true;
+          return null;
+        }
+      }));
       ok = found.nonNulls.firstOrNull;
     }
     // No answer is not "no copy": don't remember the picture as gone.
