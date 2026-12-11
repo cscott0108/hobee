@@ -63,6 +63,16 @@ void main() {
     expect(asked, ['prefix', 'prefix']);
     await search(2);
     expect(asked, ['prefix', 'prefix', 'exact']);
+    expect((await search(2)).single[Archive.partialSuggestions], isTrue);
+    expect((await search(1)).single[Archive.partialSuggestions], isNull);
+    // Busy, and nobody has exactly that name: not "nothing starts with it".
+    await expectLater(
+        http.runWithClient(
+            () => Archive.searchUsers('gallow'),
+            () => MockClient((r) async => r.url.queryParameters.containsKey('author_prefix')
+                ? http.Response('{"data":null,"error":"Timeout. Maybe slow down a bit"}', 422)
+                : http.Response('{"data":[]}', 200))),
+        throwsException);
   });
 
   testWidgets('logged out: user suggestions open Deep Search, below the search bar', (t) async {

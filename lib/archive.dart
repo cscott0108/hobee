@@ -668,6 +668,9 @@ class Archive {
     return [for (final r in rows) if (r['display_name'] != null) '${r['display_name']}'];
   }
 
+  /// Marks rows found by exact name only, because the archive was too busy to list the others.
+  static const partialSuggestions = '_partial';
+
   /// Search tab without login: users whose name starts with [prefix] (Arctic Shift), the exact name first. When
   /// the archive is still busy on the second try, only the exact name is looked up.
   static Future<List<Map<String, dynamic>>> searchUsers(String prefix) async {
@@ -677,6 +680,9 @@ class Archive {
       rows = await _getJsonList(u({'author_prefix': prefix, 'limit': '15'}), retry429: true); // busy: asked once more
     } on _Unavailable {
       rows = await _getJsonList(u({'author': prefix, 'limit': '5'}), retry429: true, retrySlow: false);
+      // Not a full answer: [partialSuggestions] tells the screen there may be more.
+      if (rows.isEmpty) rethrow;
+      return [for (final r in archiveUserRows(rows, prefix)) {...r, partialSuggestions: true}];
     }
     return archiveUserRows(rows, prefix);
   }

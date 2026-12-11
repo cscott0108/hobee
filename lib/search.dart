@@ -85,9 +85,10 @@ class _SearchScreenState extends State<SearchScreen> {
     String? hint;
     try {
       found = [for (final r in await (users ? archiveUserSearch(n) : archiveSubSearch(n))) if (!_adult(r)) r];
+      if (found.any((r) => r[Archive.partialSuggestions] == true)) hint = 'The archive is too busy for more suggestions.';
       if (found.isEmpty) hint = 'Nothing in the archives starts with "$n". You can still open $name.';
     } catch (_) {
-      hint = 'Suggestions are slow right now. You can still open $name directly.';
+      hint = 'The archive is too busy for suggestions. You can still open $name directly.';
     }
     if (g != _gen || !mounted) return;
     setState(() {
