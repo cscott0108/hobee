@@ -66,6 +66,7 @@ void main() {
       expect(exportFollows(fs), 'r/pics\nu/spez');
       expect(exportFollows(fs, csv: true), 'kind,name\nsubreddit,pics\nuser,spez');
       expect(labels(exportFollows(fs)), ['r/pics', 'u/spez']); // round-trips
+      expect(labels(exportFollows(fs, csv: true)), ['r/pics', 'u/spez']);
     });
   });
 

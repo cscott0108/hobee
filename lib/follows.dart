@@ -37,7 +37,7 @@ final _userName = RegExp(r'^[A-Za-z0-9_-]{3,20}$');
 /// Parses pasted text or a .txt/.csv file. Accepts, one or many per line, comma- or space-separated:
 /// r/name, /r/name, u/name, /u/name, /user/name, reddit / old.reddit URLs, multireddit links
 /// (reddit.com/r/a+b+c), u_name entries (how followed users show in /subreddits/mine), bare names
-/// (taken as subreddits), and CSV with a `subreddit` column (Reddit's data export).
+/// (taken as subreddits), CSV with a `subreddit` column (Reddit's data export), and Hobees' own CSV export.
 ImportResult parseFollowList(String text) {
   final out = <Follow>[];
   final seen = <String>{};
@@ -63,6 +63,14 @@ ImportResult parseFollowList(String text) {
   final lines = text.replaceAll('\r', '').split('\n');
   // CSV with a header row that names a `subreddit` column (e.g. subscribed_subreddits.csv).
   final header = lines.isEmpty ? <String>[] : _csvCells(lines.first).map((c) => c.toLowerCase()).toList();
+  // Hobees' own CSV (see [exportFollows]): kind,name.
+  if (header.length == 2 && header[0] == 'kind' && header[1] == 'name') {
+    for (final l in lines.skip(1)) {
+      final cells = _csvCells(l);
+      if (cells.length == 2) name(cells[1], user: cells[0].toLowerCase() == 'user');
+    }
+    return ImportResult(out, skipped);
+  }
   final col = header.indexOf('subreddit');
   if (col >= 0) {
     for (final l in lines.skip(1)) {
