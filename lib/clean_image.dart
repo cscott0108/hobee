@@ -19,10 +19,14 @@ final saveOriginalBytes = ValueNotifier<bool>(false);
   return ((w * s).round().clamp(1, max), (h * s).round().clamp(1, max));
 }
 
+/// Biggest picture the viewer cleans. The cleanup works on several full-size copies in decimal numbers (a few
+/// hundred MB for a 16 MP photo); bigger ones show as they are, and are usually less compressed anyway.
+const viewerCleanMaxPixels = 6000000;
+
 /// Background isolate: JPEG bytes -> cleaned RGBA (shrunk to fit a [maxPx] square), or null to use the normal
 /// decoder.
 (Uint8List, int, int)? cleanRgba((Uint8List, int) a) {
-  final r = restoreJpeg(a.$1);
+  final r = restoreJpeg(a.$1, maxPixels: viewerCleanMaxPixels);
   if (r == null) return null;
   var im = restoredImage(r);
   final (w, h) = fitWithin(im.width, im.height, a.$2);
@@ -96,7 +100,13 @@ class CleanNetworkImage extends ImageProvider<CleanNetworkImage> {
     if (abandoned?.call() ?? false) throw const ImageAbandoned();
     final b = r.bodyBytes;
     if (isJpeg(b)) {
-      final c = await compute(cleanRgba, (b, maxPx));
+      // One cleanup at a time: the viewer prepares the next pictures too, and each run uses a lot of memory.
+      final c = await _oneAtATime(() {
+        // Swiped past while waiting its turn: no one needs it any more.
+        if (abandoned?.call() ?? false) throw const ImageAbandoned();
+        return compute(cleanRgba, (b, maxPx));
+      });
+      if (abandoned?.call() ?? false) throw const ImageAbandoned();
       if (c != null) {
         // The buffer, descriptor and codec each hold native memory (a full copy of the picture); free them as
         // soon as the frame is made instead of waiting for the garbage collector.
@@ -122,6 +132,13 @@ class CleanNetworkImage extends ImageProvider<CleanNetworkImage> {
     } finally {
       codec.dispose();
     }
+  }
+
+  static Future<void> _queue = Future.value();
+  static Future<T> _oneAtATime<T>(Future<T> Function() f) {
+    final run = _queue.then((_) => f());
+    _queue = run.then((_) {}, onError: (_) {});
+    return run;
   }
 
   @override
