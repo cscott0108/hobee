@@ -23,8 +23,8 @@ class HobeeNavBar extends StatelessWidget {
     final inset = MediaQuery.viewPaddingOf(context).bottom;
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: EdgeInsets.fromLTRB(24, 0, 24, inset + 8),
-      child: Stack(children: [
+      padding: EdgeInsets.fromLTRB(24, 0, 24, inset + (note == null ? 8 : 2)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
         Center(
         heightFactor: 1,
         child: ConstrainedBox(
@@ -59,14 +59,11 @@ class HobeeNavBar extends StatelessWidget {
           ),
         ),
       ),
+        // Under the bar, centred, clear of the buttons.
         if (note != null)
-          Positioned(
-            right: 0,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: Text(note!, key: const Key('nav-note'), style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
-            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(note!, key: const Key('nav-note'), style: TextStyle(fontSize: 10, height: 1.2, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
           ),
       ]),
     );
