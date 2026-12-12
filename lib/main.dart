@@ -123,6 +123,7 @@ Future<void> _main() async {
   AppLifecycleListener(onPause: () => sp.setBool('booting', false), onDetach: () => sp.setBool('booting', false));
   AppLifecycleListener(onPause: AppLock.paused, onResume: AppLock.resumed);
   AppActive.watch(sp);
+  currentSource.addListener(Dedupe.dropQueued); // a page's duplicate checks don't follow you to the next one
   // A link shared to Hobees: read after the app lock had its say on start or resume, so it waits behind it.
   WidgetsBinding.instance.addPostFrameCallback((_) => SharedLinks.check());
   AppLifecycleListener(onResume: SharedLinks.check);

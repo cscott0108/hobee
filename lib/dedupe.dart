@@ -448,6 +448,14 @@ class Dedupe {
     }
   }
 
+  /// Another page opened: the pictures still waiting for a hash are dropped (the ones being hashed finish). The new
+  /// page queues its own; saved hashes stay. The queue used to grow across pages to thousands, and working
+  /// through it regrouped the whole feed every 2 s, keeping a core or two busy long after you'd moved on.
+  static void dropQueued() {
+    _pending.removeAll(_queue);
+    _queue.clear();
+  }
+
   static void _enqueue(String url) {
     if (_pending.add(url)) {
       _queue.add(url);
