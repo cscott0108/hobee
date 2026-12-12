@@ -200,7 +200,10 @@ Widget masonrySliver(List<double> aspects, int cols, Widget Function(int index) 
   return SliverLayoutBuilder(builder: (_, c) {
     // Still below the area the list builds ahead: an empty box of the same height. (A list builds the first
     // item of each column even there, which for a long feed of blocks meant hundreds of pictures loading.)
-    if (c.remainingCacheExtent <= 0) return SliverToBoxAdapter(child: SizedBox(height: m.extent * c.crossAxisExtent));
+    // Likewise once it has scrolled past the top of that area: a list scrolled past keeps tiles alive, so every
+    // block you passed held on to its pictures.
+    final h = m.extent * c.crossAxisExtent;
+    if (c.remainingCacheExtent <= 0 || c.scrollOffset + c.cacheOrigin >= h) return SliverToBoxAdapter(child: SizedBox(height: h));
     return SliverCrossAxisGroup(slivers: [
       for (final col in m.columns)
         SliverVariedExtentList(
