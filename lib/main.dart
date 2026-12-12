@@ -264,7 +264,7 @@ class _HomeState extends State<Home> {
           const SearchScreen(),
           const SettingsScreen(),
         ]),
-        bottomNavigationBar: HobeeNavBar(selected: tab, accent: accent, onSelect: (i) => mainTab.value = i),
+        bottomNavigationBar: HobeeNavBar(selected: tab, accent: accent, onSelect: (i) => mainTab.value = i, note: tab == 0 ? versionLabel : null),
       ),
     );
   }
