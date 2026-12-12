@@ -36,4 +36,35 @@ void main() {
     expect(await Updater.latest(), isNull);
     Updater.client = http.Client.new;
   });
+
+  test('the check on open waits until Hobees is unlocked and online, retries once, and offers each build once', () async {
+    var ready = false, asks = 0, fail = true;
+    final offered = <int>[];
+    Updater.ready = () => ready;
+    Updater.poll = const Duration(milliseconds: 5);
+    Updater.retryAfter = const Duration(milliseconds: 5);
+    Updater.offer = (r) => offered.add(r.build);
+    Updater.client = () => MockClient((_) async {
+          asks++;
+          if (fail) {
+            fail = false;
+            return http.Response('busy', 503);
+          }
+          return http.Response(jsonEncode(release('build-4405')), 200);
+        });
+    Updater.resetChecks();
+    final run = Updater.checkQuietly();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(asks, 0, reason: 'locked or offline: nothing asked yet');
+    ready = true;
+    await run;
+    expect(asks, 2, reason: 'GitHub was busy once, asked again');
+    expect(offered, [4405]);
+    await Updater.checkQuietly();
+    expect(asks, 2, reason: 'coming back within 6 hours does not ask again');
+    Updater.resetChecks();
+    await Updater.checkQuietly();
+    expect(offered, [4405], reason: 'the same build is offered once');
+    Updater.client = http.Client.new;
+  });
 }

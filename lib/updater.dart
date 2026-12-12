@@ -6,7 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'app_active.dart';
+import 'app_lock.dart' show AppLock;
 import 'archive.dart' show appVersion;
+import 'net_guard.dart' show NetGuard;
 import 'nav.dart';
 
 /// This build's number, set by CI (`--dart-define=BUILD_NUMBER`). 0 for builds from before the updater.
@@ -117,24 +120,64 @@ class Updater {
   /// instead: turn it on and tap Install again).
   static Future<String> install(File f) async => await _ch.invokeMethod<String>('install', {'path': f.path}) ?? 'started';
 
-  /// On start, when on: a quiet check; a newer release shows a message with "Update".
+  /// How often coming back to Hobees checks again.
+  static const recheckEvery = Duration(hours: 6);
+  static DateTime? _checkedAt;
+  static int _offered = 0;
+
+  /// Test seams: whether Hobees is unlocked, on screen and allowed online; the waits between tries.
+  @visibleForTesting
+  static bool Function() ready = () => !AppLock.locked.value && AppActive.on.value && !NetGuard.paused;
+  @visibleForTesting
+  static Duration poll = const Duration(seconds: 2), retryAfter = const Duration(minutes: 1);
+  /// Shows the offer (test seam).
+  static void Function(Release r) offer = _offerBar;
+  @visibleForTesting
+  static void resetChecks() {
+    _checkedAt = null;
+    _offered = 0;
+  }
+
+  /// On start and when you come back (at most every [recheckEvery]), when on: waits until Hobees is unlocked,
+  /// on screen and allowed online, asks GitHub (once more a minute later if it didn't answer), and offers a
+  /// newer build with a message that stays until you tap Update or close it.
   static Future<void> checkQuietly() async {
     if (!checkOnOpen.value) return;
-    try {
-      final r = await latest();
-      if (r == null || !r.newer) return;
-      messengerKey.currentState?.showSnackBar(SnackBar(
+    final last = _checkedAt;
+    if (last != null && DateTime.now().difference(last) < recheckEvery) return;
+    _checkedAt = DateTime.now(); // no second check while this one waits
+    final until = DateTime.now().add(const Duration(minutes: 10));
+    while (!ready()) {
+      if (DateTime.now().isAfter(until)) {
+        _checkedAt = null; // try again next time
+        return;
+      }
+      await Future<void>.delayed(poll);
+    }
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final r = await latest();
+        if (r != null && r.newer && r.build != _offered) {
+          _offered = r.build;
+          offer(r);
+        }
+        return;
+      } catch (_) {
+        if (attempt == 0) await Future<void>.delayed(retryAfter);
+      }
+    }
+    _checkedAt = null; // GitHub didn't answer twice: the next start or return tries again
+  }
+
+  static void _offerBar(Release r) => messengerKey.currentState?.showSnackBar(SnackBar(
         content: Text('Hobees update available: ${r.title}'),
-        duration: const Duration(seconds: 8),
+        duration: const Duration(days: 1), // stays until you tap Update or close it
+        showCloseIcon: true,
         action: SnackBarAction(label: 'Update', onPressed: () {
           final c = navKey.currentContext;
           if (c != null) showUpdate(c, r);
         }),
       ));
-    } catch (_) {
-      // offline or GitHub busy: the next start tries again
-    }
-  }
 }
 
 String _mb(int bytes) => '${(bytes / (1 << 20)).toStringAsFixed(0)} MB';
