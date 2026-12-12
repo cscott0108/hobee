@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'accounts.dart';
 import 'player.dart';
 import 'screen_awake.dart';
+import 'app_active.dart';
 import 'app_lock.dart';
 import 'app_lock_ui.dart';
 import 'panic_profile.dart';
@@ -119,6 +120,7 @@ Future<void> _main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) => Timer(const Duration(seconds: 2), () => sp.setBool('booting', false)));
   AppLifecycleListener(onPause: () => sp.setBool('booting', false), onDetach: () => sp.setBool('booting', false));
   AppLifecycleListener(onPause: AppLock.paused, onResume: AppLock.resumed);
+  AppActive.watch();
   // A link shared to Hobees: read after the app lock had its say on start or resume, so it waits behind it.
   WidgetsBinding.instance.addPostFrameCallback((_) => SharedLinks.check());
   AppLifecycleListener(onResume: SharedLinks.check);

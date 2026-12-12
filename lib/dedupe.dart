@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'dart:io';
+import 'app_active.dart';
 import 'crash_log.dart';
 import 'db.dart';
 import 'embeds.dart';
@@ -458,7 +459,7 @@ class Dedupe {
     while (_running < 2 && _queue.isNotEmpty) { // 2 at a time: scrolling stays smooth while a big queue drains
       final u = _queue.removeAt(0);
       _running++;
-      _hashUrl(u).then((h) async {
+      AppActive.wait().then((_) => _hashUrl(u)).then((h) async { // nothing new is hashed in the background
         _mem[u] = h;
         await Db.setHash(u, h);
       }).whenComplete(() {
