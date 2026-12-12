@@ -1,6 +1,12 @@
 package com.alok.hobee
 
+import android.app.PendingIntent
 import android.content.ContentValues
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.content.ComponentName
 import android.content.Intent
 import android.content.Context
@@ -132,6 +138,41 @@ class MainActivity : FlutterFragmentActivity(), SensorEventListener {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         keepShared(intent)
+        // Settings -> Updates: hands a downloaded Hobees release to Android's installer, which asks you first.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hobee/update").setMethodCallHandler { call, result ->
+            if (call.method != "install") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                // First time: Android's own "Install unknown apps" switch for Hobees.
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                result.success("permission")
+                return@setMethodCallHandler
+            }
+            val file = File(call.argument<String>("path") ?: "")
+            val main = Handler(Looper.getMainLooper())
+            Thread {
+                try {
+                    val installer = packageManager.packageInstaller
+                    val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+                    installer.openSession(id).use { s ->
+                        FileInputStream(file).use { input ->
+                            s.openWrite("hobees.apk", 0, file.length()).use { out ->
+                                input.copyTo(out)
+                                s.fsync(out)
+                            }
+                        }
+                        val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                        val pending = PendingIntent.getBroadcast(this, id, Intent(this, UpdateReceiver::class.java), flags)
+                        s.commit(pending.intentSender)
+                    }
+                    main.post { result.success("started") }
+                } catch (e: Exception) {
+                    main.post { result.error("install", e.message, null) }
+                }
+            }.start()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hobee/share").setMethodCallHandler { call, result ->
             if (call.method == "take") {
                 result.success(shared)

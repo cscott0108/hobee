@@ -36,6 +36,7 @@ import 'settings.dart';
 import 'sub_search.dart';
 import 'sub_users.dart';
 import 'viewed.dart';
+import 'updater.dart';
 import 'net_guard.dart';
 import 'net_ui.dart';
 import 'reddit_session.dart';
@@ -95,6 +96,7 @@ Future<void> _main() async {
   await _safe('removedMedia', RemovedMedia.load);
   await _safe('background', BackgroundRefresh.load);
   await _safe('followPace', Following.loadPrefs);
+  await _safe('updater', Updater.load);
   PaceLog.marker('app_start').ignore();
   // Older builds saved suggestion filter choices; they are gone now, so drop the key.
   await _safe('suggest', () async => sp.remove('suggestPrefs'));
@@ -127,6 +129,8 @@ Future<void> _main() async {
   // Older saved posts get their user/subreddit lookup columns once the app is up (a few seconds of work, in
   // small chunks, the first time after the update).
   Timer(const Duration(seconds: 5), () => _safe('channels', () => Db.backfillChannels()));
+  // A newer Hobees release on GitHub (Settings → Updates → Check when Hobees opens).
+  Timer(const Duration(seconds: 8), () => _safe('update', Updater.checkQuietly));
   // CPU, memory and smoothness samples in the pace log while Hobees is on screen.
   PerfLog.work = () {
     final (c, cw) = MediaCheck.work;
