@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/models.dart';
 import 'package:hobee/nav.dart';
@@ -48,13 +49,13 @@ void main() {
     }
 
     expect(ViewerBack.back(backToSub: backToSub), isTrue); // back from the user
-    await t.pump();
+    await t.pumpWidget(const SizedBox()); // a frame: the viewer reopens after it
     expect(deepSource.value, 'sr:pics');
     expect(subRestored, 1, reason: 'the subreddit results come back as they were');
     expect(reopened.last, ('s1', 2));
 
     expect(ViewerBack.back(backToSub: backToSub), isTrue); // the viewer closed; back from the subreddit
-    await t.pump();
+    await t.pumpWidget(const SizedBox()); // a frame: the viewer reopens after it
     expect(mainTab.value, 0);
     expect(reopened.last, ('f1', 1));
     expect(ViewerBack.back(backToSub: backToSub), isFalse, reason: 'nothing left: normal back');
