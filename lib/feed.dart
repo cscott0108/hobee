@@ -259,7 +259,7 @@ class _FeedScreenState extends State<FeedScreen> {
                           Text(' • ', style: TextStyle(color: cs.primary, fontSize: 12)),
                           Flexible(child: AuthorLink(p.author, style: TextStyle(color: cs.primary, fontSize: 12))),
                         ],
-                        if (isDeep(effectiveSource())) ...[const SizedBox(width: 6), StatusBadge(p)],
+                        if (hasStatus(effectiveSource())) ...[const SizedBox(width: 6), StatusBadge(p)],
                         if (dup != null) ...[const SizedBox(width: 6), DupBadge(dup.length)],
                       ]),
                       const SizedBox(height: 4),
@@ -317,7 +317,7 @@ class _FeedScreenState extends State<FeedScreen> {
         title: HighlightText(p.title, maxLines: 2, style: TextStyle(fontSize: 14, color: read ? cs.onSurfaceVariant : null)),
         onLongPress: () => showTileMenu(context, p, null, null),
         subtitle: Text('r/${p.subreddit} • ${p.date.toLocal().toString().substring(0, 10)}', style: TextStyle(color: cs.primary, fontSize: 12)),
-        trailing: isDeep(effectiveSource()) ? StatusBadge(p) : null,
+        trailing: hasStatus(effectiveSource()) ? StatusBadge(p) : null,
       );
     }
     final m = p.media.first;

@@ -17,8 +17,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write # publishes the release on main; PR runs from forks stay read-only
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+
+      # Every build gets a higher build number than the last, so phones see a release as newer.
+      - name: Build number
+        run: echo "BUILD_NUMBER=$((4200 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -45,6 +53,7 @@ jobs:
       # same signature and installs over the previous one. Without the secrets
       # (e.g. PRs from other forks) the Gradle config falls back to debug keys.
       - name: Set up release signing
+        id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -63,10 +72,11 @@ jobs:
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
           } > keystore/key.properties
+          echo "signed=true" >> "$GITHUB_OUTPUT"
           echo "Release signing configured."
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number "$BUILD_NUMBER" --dart-define=BUILD_NUMBER="$BUILD_NUMBER"
 
       - name: Remove signing files
         if: always()
@@ -78,3 +88,22 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      # Main only, and only when signed with the release key (a debug-signed APK won't install over the app):
+      # a GitHub release the app's update check finds. The last 5 are kept.
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.signing.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          cp build/app/outputs/flutter-apk/app-release.apk "hobees-$version-$BUILD_NUMBER.apk"
+          if git rev-parse -q --verify HEAD^2 >/dev/null; then
+            git log --no-merges --pretty='- %s' HEAD^1..HEAD^2 > notes.md
+          else
+            git log -1 --pretty='- %s' > notes.md
+          fi
+          gh release create "build-$BUILD_NUMBER" "hobees-$version-$BUILD_NUMBER.apk"             --title "Hobees $version ($BUILD_NUMBER)" --notes-file notes.md --target "$GITHUB_SHA" --latest
+          gh release list --limit 100 --json tagName --jq '.[5:][].tagName' | while read -r t; do
+            gh release delete "$t" --cleanup-tag --yes
+          done

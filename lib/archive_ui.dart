@@ -1,3 +1,4 @@
+import 'perf_log.dart' show Diag;
 import 'error_text.dart';
 import 'clean_image.dart' show withRedditOriginals;
 import 'package:flutter/material.dart';
@@ -36,6 +37,7 @@ class _ArchiveImageState extends State<ArchiveImage> {
   @override
   void initState() {
     super.initState();
+    Diag.tiles++;
     if (widget.deep && !_video && _raw.isEmpty && widget.item.thumb.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _check());
     }
@@ -44,6 +46,7 @@ class _ArchiveImageState extends State<ArchiveImage> {
   @override
   void dispose() {
     _disposed = true;
+    Diag.tiles--;
     super.dispose();
   }
 

@@ -5,6 +5,10 @@ import 'embeds.dart';
 /// Settings → 'Original quality': viewer and downloads use the original upload instead of Reddit's resized preview.
 final originalQuality = ValueNotifier<bool>(true);
 
+/// Settings → 'Load next pictures ahead': the viewer starts loading the next two pictures while you look at one.
+/// Off by default: each picture loads when you reach it, which keeps memory down.
+final prefetchAhead = ValueNotifier<bool>(false);
+
 enum MediaType { image, gif, video }
 
 class MediaItem {

@@ -1,6 +1,7 @@
 import 'background.dart';
 import 'following.dart';
 import 'pace_ui.dart';
+import 'updater.dart';
 import 'follows_ui.dart';
 import 'dedupe.dart';
 import 'masonry.dart';
@@ -84,6 +85,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       backgroundColor: Colors.transparent,
       appBar: AppBar(flexibleSpace: const GlassBar(), title: const Text('Settings')),
       body: ListView(padding: bodyPadding(context, h: 0, v: 0), children: [
+        const UpdateSettings(),
+        const Divider(),
         ListTile(
           leading: const Icon(Icons.key),
           title: const Text('Reddit client ID'),
@@ -406,6 +409,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         ValueListenableBuilder(
+          valueListenable: prefetchAhead,
+          builder: (_, on, _) => SwitchListTile(
+            title: const Text('Load next pictures ahead'),
+            subtitle: const Text('The viewer loads the next two pictures while you look at one, so swiping is instant. Uses more memory.'),
+            value: on,
+            onChanged: (v) => prefetchAhead.value = v,
+          ),
+        ),
+        ValueListenableBuilder(
           valueListenable: cleanJpegs,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Clean up compression'),
@@ -500,6 +512,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: const Text('Deep Search and Following skip tiles whose picture was deleted.'),
             value: on,
             onChanged: (v) => hideGone.value = v,
+          ),
+        ),
+        ValueListenableBuilder(
+          valueListenable: hideRemoved,
+          builder: (_, on, _) => SwitchListTile(
+            title: const Text('Hide removed posts'),
+            subtitle: const Text('Skips posts removed or deleted from Reddit: marked so by the archive, or no longer in Reddit’s newest listing. Choosing the Removed chip still shows them.'),
+            value: on,
+            onChanged: (v) => hideRemoved.value = v,
           ),
         ),
         const Divider(),

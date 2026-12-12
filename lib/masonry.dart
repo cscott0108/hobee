@@ -200,7 +200,10 @@ Widget masonrySliver(List<double> aspects, int cols, Widget Function(int index) 
   return SliverLayoutBuilder(builder: (_, c) {
     // Still below the area the list builds ahead: an empty box of the same height. (A list builds the first
     // item of each column even there, which for a long feed of blocks meant hundreds of pictures loading.)
-    if (c.remainingCacheExtent <= 0) return SliverToBoxAdapter(child: SizedBox(height: m.extent * c.crossAxisExtent));
+    // Likewise once it has scrolled past the top of that area: a list scrolled past keeps tiles alive, so every
+    // block you passed held on to its pictures.
+    final h = m.extent * c.crossAxisExtent;
+    if (c.remainingCacheExtent <= 0 || c.scrollOffset + c.cacheOrigin >= h) return SliverToBoxAdapter(child: SizedBox(height: h));
     return SliverCrossAxisGroup(slivers: [
       for (final col in m.columns)
         SliverVariedExtentList(
@@ -209,4 +212,15 @@ Widget masonrySliver(List<double> aspects, int cols, Widget Function(int index) 
         ),
     ]);
   });
+}
+
+/// Tiles to load ahead of a scroll: those whose top lies in the band [ahead] past the area the list already builds
+/// ([built] beyond the screen), in the direction you're scrolling ([down]), nearest first. Behind you nothing is
+/// loaded; what's far behind falls out of the picture cache by itself.
+List<String> aheadOf(Map<String, double> tops, double offset, double viewport, bool down, {required double built, required double ahead}) {
+  final from = down ? offset + viewport + built : offset - built - ahead;
+  final to = from + ahead;
+  final hits = [for (final e in tops.entries) if (e.value >= from && e.value < to) e];
+  hits.sort((a, b) => down ? a.value.compareTo(b.value) : b.value.compareTo(a.value));
+  return [for (final e in hits) e.key];
 }

@@ -6,7 +6,9 @@ class HobeeNavBar extends StatelessWidget {
   final int selected;
   final ValueChanged<int> onSelect;
   final Color accent;
-  const HobeeNavBar({super.key, required this.selected, required this.onSelect, required this.accent});
+  /// Small grey text beside the bar (Home shows the version, so you can see an update took).
+  final String? note;
+  const HobeeNavBar({super.key, required this.selected, required this.onSelect, required this.accent, this.note});
 
   static const height = 56.0;
   static const _items = [
@@ -21,8 +23,9 @@ class HobeeNavBar extends StatelessWidget {
     final inset = MediaQuery.viewPaddingOf(context).bottom;
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: EdgeInsets.fromLTRB(24, 0, 24, inset + 8),
-      child: Center(
+      padding: EdgeInsets.fromLTRB(24, 0, 24, inset + (note == null ? 8 : 2)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Center(
         heightFactor: 1,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 248),
@@ -56,6 +59,13 @@ class HobeeNavBar extends StatelessWidget {
           ),
         ),
       ),
+        // Under the bar, centred, clear of the buttons.
+        if (note != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(note!, key: const Key('nav-note'), style: TextStyle(fontSize: 10, height: 1.2, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
+          ),
+      ]),
     );
   }
 

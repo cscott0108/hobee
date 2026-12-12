@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'accounts.dart';
 import 'player.dart';
 import 'screen_awake.dart';
+import 'app_active.dart';
 import 'app_lock.dart';
 import 'app_lock_ui.dart';
 import 'panic_profile.dart';
@@ -35,6 +36,7 @@ import 'settings.dart';
 import 'sub_search.dart';
 import 'sub_users.dart';
 import 'viewed.dart';
+import 'updater.dart';
 import 'net_guard.dart';
 import 'net_ui.dart';
 import 'reddit_session.dart';
@@ -94,6 +96,7 @@ Future<void> _main() async {
   await _safe('removedMedia', RemovedMedia.load);
   await _safe('background', BackgroundRefresh.load);
   await _safe('followPace', Following.loadPrefs);
+  await _safe('updater', Updater.load);
   PaceLog.marker('app_start').ignore();
   // Older builds saved suggestion filter choices; they are gone now, so drop the key.
   await _safe('suggest', () async => sp.remove('suggestPrefs'));
@@ -108,10 +111,10 @@ Future<void> _main() async {
   await _safe('hide', HideGestures.load);
   await _safe('auth', Auth.i.init);
   await _safe('session', RedditSession.load);
-  // Thumbs are decoded at display size (cacheWidth); the extra room holds the viewer's prefetched originals
-  // (decoded up to 4096 px, Phase 2), which a 120 MB cache evicted before they were shown.
+  // Thumbs are decoded at display size (cacheWidth). 256 MB used to leave room for the viewer's prefetched
+  // originals; loading ahead is off by default now, and a full 256 MB cache was most of Hobees' memory in use.
   PaintingBinding.instance.imageCache
-    ..maximumSizeBytes = 256 << 20
+    ..maximumSizeBytes = 128 << 20
     ..maximumSize = 600;
   runApp(const HobeeApp());
   // Startup counts as finished once the first frames are on screen. The old fixed 6 s timer also fired safe
@@ -119,12 +122,17 @@ Future<void> _main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) => Timer(const Duration(seconds: 2), () => sp.setBool('booting', false)));
   AppLifecycleListener(onPause: () => sp.setBool('booting', false), onDetach: () => sp.setBool('booting', false));
   AppLifecycleListener(onPause: AppLock.paused, onResume: AppLock.resumed);
+  AppActive.watch(sp);
+  currentSource.addListener(Dedupe.dropQueued); // a page's duplicate checks don't follow you to the next one
   // A link shared to Hobees: read after the app lock had its say on start or resume, so it waits behind it.
   WidgetsBinding.instance.addPostFrameCallback((_) => SharedLinks.check());
   AppLifecycleListener(onResume: SharedLinks.check);
   // Older saved posts get their user/subreddit lookup columns once the app is up (a few seconds of work, in
   // small chunks, the first time after the update).
   Timer(const Duration(seconds: 5), () => _safe('channels', () => Db.backfillChannels()));
+  // A newer Hobees release on GitHub (Settings → Updates → Check when Hobees opens).
+  Timer(const Duration(seconds: 8), () => _safe('update', Updater.checkQuietly));
+  AppLifecycleListener(onResume: () => _safe('update', Updater.checkQuietly)); // at most every 6 h
   // CPU, memory and smoothness samples in the pace log while Hobees is on screen.
   PerfLog.work = () {
     final (c, cw) = MediaCheck.work;
@@ -257,7 +265,7 @@ class _HomeState extends State<Home> {
           const SearchScreen(),
           const SettingsScreen(),
         ]),
-        bottomNavigationBar: HobeeNavBar(selected: tab, accent: accent, onSelect: (i) => mainTab.value = i),
+        bottomNavigationBar: HobeeNavBar(selected: tab, accent: accent, onSelect: (i) => mainTab.value = i, note: tab == 0 ? versionLabel : null),
       ),
     );
   }

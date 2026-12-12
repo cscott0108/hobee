@@ -100,6 +100,35 @@ class _GalleryScreenState extends State<GalleryScreen> {
   /// What's on screen for the perf samples (no names).
   String _perfContext() => 'feed=${_kind(_loaded)};posts=${_all.length};shown=${entries.length}';
   Timer? _placeT;
+  Timer? _aheadT;
+  double _aheadAt = 0;
+  final _ahead = <String>{}; // pictures already loaded ahead on this page
+
+  /// Load the pictures of the next two screens in the direction you're scrolling, so their tiles show at once
+  /// when they're built. Only pictures (into the capped picture cache); no tiles are built. Deep pages are skipped:
+  /// their tiles first ask the archive where the picture is, which happens when the tile is built.
+  void _lookAhead() {
+    _aheadT = null;
+    if (!mounted || !sc.hasClients || entries.isEmpty || isDeep(effectiveSource())) return;
+    final pos = sc.position;
+    final down = pos.userScrollDirection != ScrollDirection.forward; // forward = toward the top
+    if ((sc.offset - _aheadAt).abs() < pos.viewportDimension / 3) return;
+    _aheadAt = sc.offset;
+    final w = context.size?.width;
+    if (w == null) return;
+    final keys = aheadOf(_tops(sections, entries, _square, w), sc.offset, pos.viewportDimension, down,
+        built: pos.viewportDimension, ahead: pos.viewportDimension * 2);
+    final byKey = {for (final e in entries) '${e.post.id}#${e.index}': e};
+    var n = 0;
+    for (final k in keys) {
+      final e = byKey[k];
+      if (e == null || e.item.type != MediaType.image) continue;
+      final us = tileUrls(e.item);
+      if (us.isEmpty || !_ahead.add(us.first)) continue;
+      precacheImage(ResizeImage.resizeIfNeeded(360, null, NetworkImage(us.first)), context, onError: (_, _) {});
+      if (++n >= 30) break;
+    }
+  }
 
   void _savePlace() {
     final src = _loaded;
@@ -226,6 +255,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       _awayChanged();
       _placeT?.cancel();
       _placeT = Timer(const Duration(milliseconds: 400), _savePlace);
+      _aheadT ??= Timer(const Duration(milliseconds: 250), _lookAhead);
     });
     _switch();
   }
@@ -236,6 +266,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     if (RemovedMedia.holdAuto == _isAway) RemovedMedia.holdAuto = () => false;
     _retryT?.cancel();
     _placeT?.cancel();
+    _aheadT?.cancel();
     currentSource.removeListener(_switch);
     subSort.removeListener(_switchSort);
     viewFilters.removeListener(_rebuildSoon);
@@ -284,6 +315,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Future<void> _switch() async {
     if (!_active) return;
     final src = effectiveSource();
+    if (src != _loaded) {
+      _ahead.clear();
+      _aheadAt = 0;
+    }
     // Same source with pages already in memory (e.g. back from a profile or the viewer): keep them, no refetch.
     if (src == _loaded && _all.isNotEmpty) {
       _rebuild();
@@ -839,8 +874,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
           },
           child: CustomScrollView(
           controller: sc,
-          // Build (and so start loading) about two screens of tiles ahead of the viewport.
-          scrollCacheExtent: const ScrollCacheExtent.pixels(1600),
+          // Build about one screen of tiles each way (going back a little is instant); further ahead, _lookAhead
+          // only loads the pictures, in the direction you're scrolling.
+          scrollCacheExtent: ScrollCacheExtent.pixels(MediaQuery.sizeOf(context).height),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverAppBar(pinned: true, flexibleSpace: const GlassBar(), 

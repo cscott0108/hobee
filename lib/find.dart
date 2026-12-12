@@ -154,7 +154,8 @@ const statusLabels = {PostStatus.live: 'Live', PostStatus.archive: 'Archive', Po
 PostStatus statusOf(Post p) {
   final r = p.raw;
   if (r['_hobee_live'] == true) return PostStatus.live;
-  if (r['removed_by_category'] != null || r['author'] == '[deleted]' || r['selftext'] == '[removed]' || r['selftext'] == '[deleted]') {
+  if (r['removed_by_category'] != null || r['author'] == '[deleted]' || r['selftext'] == '[removed]' || r['selftext'] == '[deleted]' ||
+      r['_hobee_missing'] == true) {
     return PostStatus.removed;
   }
   return PostStatus.archive;

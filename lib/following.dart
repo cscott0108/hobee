@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'app_active.dart';
 import 'archive.dart';
 import 'background.dart' show BackgroundRefresh;
 import 'db.dart';
@@ -294,6 +295,7 @@ class Following {
   static Future<List<Map<String, dynamic>>> _paced(Follow f, {int? after, int? before, required int limit}) async {
     PaceLog.gapMs = gap.inMilliseconds;
     PaceLog.inFlight = inFlight;
+    await AppActive.wait(); // the round goes on when you come back, not while Hobees is in the background
     final l = _last;
     if (l != null) {
       final wait = gap - DateTime.now().difference(l);

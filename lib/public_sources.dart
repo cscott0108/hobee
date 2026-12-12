@@ -206,7 +206,10 @@ class Redlib {
   static PublicPage parse(String base, String html, String name) {
     final rows = <Map<String, dynamic>>[];
     final host = Uri.parse(base).host;
-    for (final b in html.split(RegExp(r'<div class="post(?: stickied)?" id="')).skip(1)) {
+    for (final b0 in html.split('<div class="post').skip(1)) {
+      final head = RegExp(r'^( stickied)?" id="').firstMatch(b0);
+      if (head == null) continue;
+      final b = b0.substring(head.end);
       final id = RegExp(r'^([a-z0-9]+)"').firstMatch(b)?.group(1);
       if (id == null) continue;
       final tm = RegExp(r'<h2 class="post_title">.*?<a href="(/r/[^"]+)">(.*?)</a>', dotAll: true).firstMatch(b);
@@ -218,6 +221,7 @@ class Redlib {
       final d = <String, dynamic>{
         'id': id, 'name': 't3_$id', 'title': _unhtml(tm.group(2)!.replaceAll(RegExp(r'<[^>]+>'), '').trim()),
         'subreddit': sub, 'author': author, 'permalink': perm, 'created_utc': created,
+        if (head.group(1) != null) 'stickied': true,
       };
       final mediaEnd = b.indexOf('class="post_score"');
       final mb = mediaEnd > 0 ? b.substring(0, mediaEnd) : b;
@@ -253,12 +257,17 @@ class Redlib {
   static const instanceLimit = Duration(seconds: 8), budget = Duration(seconds: 16);
 
   /// Tries the preferred instance, then the next ones, until one returns a real listing or [budget] is used up.
-  static Future<PublicPage> page(String name, String? after, String ua) async {
+  static Future<PublicPage> page(String name, String? after, String ua) => _listing('/user/$name/submitted', name, after, ua);
+
+  /// Newest posts of r/[sub] (first page), to see which archive posts are still up.
+  static Future<PublicPage> subNew(String sub, String ua) => _listing('/r/$sub/new', '', null, ua);
+
+  static Future<PublicPage> _listing(String path, String name, String? after, String ua) async {
     final fails = <String>[];
     final sw = Stopwatch()..start();
     for (final base in RedlibConfig.order) {
       if (sw.elapsed > budget) break;
-      final u = Uri.parse('$base/user/$name/submitted').replace(queryParameters: {'sort': 'new', 'after': ?after});
+      final u = Uri.parse('$base$path').replace(queryParameters: {'sort': 'new', 'after': ?after});
       try {
         final r = await _get(u, ua, 'text/html', limit: instanceLimit);
         _check(r, u);

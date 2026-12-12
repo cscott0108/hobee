@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'dart:io';
+import 'app_active.dart';
 import 'crash_log.dart';
 import 'db.dart';
 import 'embeds.dart';
@@ -447,6 +448,14 @@ class Dedupe {
     }
   }
 
+  /// Another page opened: the pictures still waiting for a hash are dropped (the ones being hashed finish). The new
+  /// page queues its own; saved hashes stay. The queue used to grow across pages to thousands, and working
+  /// through it regrouped the whole feed every 2 s, keeping a core or two busy long after you'd moved on.
+  static void dropQueued() {
+    _pending.removeAll(_queue);
+    _queue.clear();
+  }
+
   static void _enqueue(String url) {
     if (_pending.add(url)) {
       _queue.add(url);
@@ -458,7 +467,7 @@ class Dedupe {
     while (_running < 2 && _queue.isNotEmpty) { // 2 at a time: scrolling stays smooth while a big queue drains
       final u = _queue.removeAt(0);
       _running++;
-      _hashUrl(u).then((h) async {
+      AppActive.wait().then((_) => _hashUrl(u)).then((h) async { // nothing new is hashed in the background
         _mem[u] = h;
         await Db.setHash(u, h);
       }).whenComplete(() {

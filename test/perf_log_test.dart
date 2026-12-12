@@ -61,7 +61,8 @@ void main() {
     expect(RegExp(r'cpu=\d+;rss_mb=\d+;peak_mb=\d+;img=\d+;img_mb=\d+;img_live=\d+;').hasMatch(n), isTrue, reason: n);
     expect(n, contains('frames=1;slow_frames=1;worst_frame_ms=20'));
     expect(n, contains(';java_mb=12;native_mb=300;graphics_mb=90;other_mb=1400;pss_mb=1900;threads=64'));
-    expect(n, endsWith(';checks=6/40;hashes=4/120;frames=0/0;feed=following;posts=10;shown=8'));
+    expect(n, contains(';checks=6/40;hashes=4/120;frames=0/0;feed=following;posts=10;shown=8;'));
+    expect(n, endsWith(';tiles=0;viewer_pages=0;viewer_mb=0;pending=0;pressure=0'));
     expect(PerfLog.frames.frames, 0, reason: 'frames are counted per sample');
   });
 

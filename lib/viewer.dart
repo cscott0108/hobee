@@ -21,6 +21,7 @@ import 'saved.dart';
 import 'screen_awake.dart';
 import 'source_bar.dart';
 import 'sub_users.dart';
+import 'viewer_back.dart';
 import 'removed_media.dart';
 import 'nav.dart';
 
@@ -66,6 +67,7 @@ class _ViewerState extends State<Viewer> {
   void dispose() {
     // After this frame, once the pages are gone: their pictures can then really be freed.
     WidgetsBinding.instance.addPostFrameCallback((_) => releaseViewerImages());
+    ViewerBack.unregister(this);
     viewerZoomed.removeListener(_zoomChanged);
     videoControlsShown.removeListener(_videoUi);
     ScreenAwake.viewerClosed();
@@ -105,6 +107,8 @@ class _ViewerState extends State<Viewer> {
       Interest.opened(widget.entries[widget.start].post);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _prefetch(widget.start));
+    // Opening a user or subreddit from here: back comes back to this picture.
+    if (!widget.local) ViewerBack.register(this, () => (entries: widget.entries, index: cur));
   }
 
   Future<void> _download({bool all = false}) async {
@@ -205,7 +209,7 @@ class _ViewerState extends State<Viewer> {
   /// Start decoding the next images' originals so swiping to them is instant. Same provider and size cap as
   /// the viewer, so the decoded image is reused from the cache. Errors are ignored here; the page retries.
   void _prefetch(int from) {
-    if (!mounted) return;
+    if (!mounted || !prefetchAhead.value) return;
     final maxPx = viewerMaxPx(context);
     final deep = isDeep(currentSource.value);
     for (final k in prefetchTargets(widget.entries, from)) {
@@ -450,6 +454,13 @@ class PhotoFallbackState extends State<PhotoFallback> {
   /// True once the current full-size URL has decoded.
   bool loaded = false;
   bool _toldRemoved = false;
+  int _bytes = 0; // the decoded picture this page shows (logging only)
+
+  @override
+  void initState() {
+    super.initState();
+    Diag.viewerPages++;
+  }
   String? _watchKey;
   ImageStream? _stream;
   ImageStreamListener? _listener;
@@ -466,6 +477,8 @@ class PhotoFallbackState extends State<PhotoFallback> {
   @override
   void dispose() {
     _unwatch();
+    Diag.viewerPages--;
+    Diag.viewerBytes -= _bytes;
     super.dispose();
   }
 
@@ -484,7 +497,10 @@ class PhotoFallbackState extends State<PhotoFallback> {
     _watchKey = key;
     loaded = false;
     final s = p.resolve(createLocalImageConfiguration(context));
-    final l = ImageStreamListener((_, sync) {
+    final l = ImageStreamListener((info, sync) {
+      final b = info.image.width * info.image.height * 4;
+      Diag.viewerBytes += b - _bytes;
+      _bytes = b;
       if (!mounted || _watchKey != key || loaded) return;
       if (sync) {
         loaded = true; // already decoded (prefetched): show it in this build

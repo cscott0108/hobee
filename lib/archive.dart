@@ -122,7 +122,26 @@ bool isRefusedError(Object err) => err is NetworkImageLoadException && const {40
 bool isLive(Post p) => p.raw['_hobee_live'] == true;
 bool isRemoved(Post p) {
   final r = p.raw;
-  return r['removed_by_category'] != null || r['author'] == '[deleted]' || r['selftext'] == '[removed]' || r['selftext'] == '[deleted]';
+  return r['removed_by_category'] != null || r['author'] == '[deleted]' || r['selftext'] == '[removed]' || r['selftext'] == '[deleted]' ||
+      r['_hobee_missing'] == true;
+}
+
+/// Ids of [archive] posts that Reddit no longer lists. The archives save posts within minutes, before most
+/// removals, so they rarely know. A newest-first [live] listing shows everything still up between its newest and
+/// its oldest post; an archive post from that stretch that isn't in it was removed or deleted. Pinned posts
+/// sit out of date order and don't count; posts outside the stretch stay unknown.
+Set<String> missingFromLive(Iterable<Map> archive, List<Map> live) {
+  final ts = [
+    for (final d in live)
+      if (d['stickied'] != true && d['pinned'] != true) Archive._ts(d)
+  ].where((t) => t > 0).toList();
+  if (ts.length < 2) return {};
+  final lo = ts.reduce((a, b) => a < b ? a : b), hi = ts.reduce((a, b) => a > b ? a : b);
+  final ids = {for (final d in live) '${d['id']}'};
+  return {
+    for (final r in archive)
+      if (!ids.contains('${r['id']}') && Archive._ts(r) >= lo && Archive._ts(r) <= hi) '${r['id']}'
+  };
 }
 
 class Archive {
@@ -435,10 +454,11 @@ class Archive {
     final bad0 = statuses.where((s) => !s.ok).length;
     final known = await Db.liveIds(source);
     final thin = await Db.thinIds(source);
-    List<Post> build(Set<String> live) {
+    List<Post> build(Set<String> live, [Set<String> missing = const {}]) {
       final out = <Post>[];
       for (final r in byId.values) {
         r['_hobee_live'] = known.contains(r['id']) || live.contains(r['id']);
+        if (missing.contains(r['id'])) r['_hobee_missing'] = true;
         final p = Post.fromJson(r);
         if (p != null) out.add(p);
       }
@@ -454,8 +474,9 @@ class Archive {
     // Live Reddit (OAuth when logged in, else the public JSON listing): marks posts still present
     // and covers very recent posts the archives haven't ingested yet.
     // Capped: a stalled Reddit/RSS/Redlib request must never keep the profile spinning.
-    final (liveIds, liveStatuses, liveDone) = await liveF.timeout(const Duration(seconds: 30),
-        onTimeout: () => (<String>{}, [const ProviderStatus(null, name: 'Reddit live', error: 'timed out', detail: 'No live listing in 30 s')], false));
+    final (liveIds, liveStatuses, liveDone, liveRows) = await liveF.timeout(const Duration(seconds: 30),
+        onTimeout: () => (<String>{}, [const ProviderStatus(null, name: 'Reddit live', error: 'timed out', detail: 'No live listing in 30 s')], false,
+            const <Map<String, dynamic>>[]));
     statuses.addAll(liveStatuses);
     archiveStatus.value = statuses;
     final bad = statuses.where((s) => !s.ok).toList();
@@ -464,7 +485,7 @@ class Archive {
       throw ArchiveError('No archive reachable: ${archiveNote.value}');
     }
 
-    final posts = build(liveIds);
+    final posts = build(liveIds, missingFromLive(byId.values, liveRows));
     // Full archive JSON may replace thin RSS/Redlib copies (keeps the live flag set above).
     await Db.savePosts(source, posts.where(fresh).toList());
     // Archive cursor advances when at least one provider answered (a rate-limited PullPush must not
@@ -495,10 +516,10 @@ class Archive {
   /// Reddit public JSON -> Reddit RSS -> Redlib instance (auto-fallback across instances).
   /// All share one t3_ "after" cursor so paging continues whichever source answers.
   /// Third value: true when the live listing has no further pages (or no live source answered).
-  static Future<(Set<String>, List<ProviderStatus>, bool)> _livePage(String source, String name, String? sub, bool fromStart) async {
+  static Future<(Set<String>, List<ProviderStatus>, bool, List<Map<String, dynamic>>)> _livePage(String source, String name, String? sub, bool fromStart) async {
     final key = 'live|$source';
     final (after, done) = await Db.cursor(key);
-    if (done && !fromStart) return (<String>{}, <ProviderStatus>[], true);
+    if (done && !fromStart) return (<String>{}, <ProviderStatus>[], true, const <Map<String, dynamic>>[]);
     final pageAfter = (!fromStart && after != null) ? after : null;
     final logged = Auth.i.loggedIn;
     final statuses = <ProviderStatus>[];
@@ -516,7 +537,7 @@ class Archive {
       // "Load all" ends when the archives do.
       return (<String>{}, [
         ProviderStatus(null, name: liveLabel, error: liveBlocked, detail: 'Skipped: Reddit refused a moment ago. Asked again after ${shortTime(until)}.')
-      ], true);
+      ], true, const <Map<String, dynamic>>[]);
     } else {
       // 1) Reddit public JSON
       try {
@@ -564,9 +585,9 @@ class Archive {
       if (statuses.any((s) => s.label == 'Reddit JSON' && LiveGate.isRefusal(s.error ?? ''))) {
         LiveGate.block();
         final why = statuses.map((s) => '${s.label}: ${s.error}\n${s.detail ?? ''}').join('\n\n');
-        return (<String>{}, [ProviderStatus(null, name: liveLabel, error: liveBlocked, detail: why)], true);
+        return (<String>{}, [ProviderStatus(null, name: liveLabel, error: liveBlocked, detail: why)], true, const <Map<String, dynamic>>[]);
       }
-      return (<String>{}, statuses, true);
+      return (<String>{}, statuses, true, const <Map<String, dynamic>>[]);
     }
     final live = <Post>[];
     for (final d in rows) {
@@ -585,7 +606,39 @@ class Archive {
       await Db.savePosts(source, live.where((p) => !known.contains(p.id)).toList());
     }
     if (!fromStart || after == null) await Db.setCursor(key, next);
-    return (live.map((p) => p.id).toSet(), statuses, fromStart && after != null ? false : next == null);
+    return (live.map((p) => p.id).toSet(), statuses, fromStart && after != null ? false : next == null, rows);
+  }
+
+  /// Newest live posts of a subreddit (Redlib: Reddit's own listing refuses Hobees on many networks). Test seam.
+  @visibleForTesting
+  static Future<List<Map<String, dynamic>>> Function(String sub) subLive = (sub) async => (await Redlib.subNew(sub, _ua)).rows;
+
+  /// Subreddit page: asks Reddit's newest listing which of [posts] (the archive's newest page) are still up,
+  /// marks them Live or Removed, saves them again and tells the grid. Quietly does nothing when no listing answers.
+  static Future<void> markSubLive(String source, String sub, List<Post> posts) async {
+    if (posts.isEmpty || !RedlibConfig.enabled.value) return;
+    final List<Map<String, dynamic>> live;
+    try {
+      live = await subLive(sub).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      return;
+    }
+    final ids = {for (final d in live) '${d['id']}'};
+    final missing = missingFromLive([for (final p in posts) p.raw], live);
+    final changed = <Post>[];
+    for (final p in posts) {
+      if (ids.contains(p.id)) {
+        p.raw['_hobee_live'] = true;
+      } else if (missing.contains(p.id)) {
+        p.raw['_hobee_missing'] = true;
+      } else {
+        continue;
+      }
+      changed.add(p);
+    }
+    if (changed.isEmpty) return;
+    await Db.savePosts(source, changed);
+    pageSaved.value = (source: source, at: DateTime.now().microsecondsSinceEpoch);
   }
 
   /// Recent posts in a subreddit from Arctic Shift (no login, paced, 429 backoff). Used for account suggestions.
