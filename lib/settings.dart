@@ -511,6 +511,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (v) => hideGone.value = v,
           ),
         ),
+        ValueListenableBuilder(
+          valueListenable: hideRemoved,
+          builder: (_, on, _) => SwitchListTile(
+            title: const Text('Hide removed posts'),
+            subtitle: const Text('Skips posts removed or deleted from Reddit: marked so by the archive, or no longer in Reddit's newest listing. Choosing the Removed chip still shows them.'),
+            value: on,
+            onChanged: (v) => hideRemoved.value = v,
+          ),
+        ),
         const Divider(),
         const ListTile(dense: true, title: Text('No-login public sources (Deep Search)'),
             subtitle: Text('Used when logged out, with the archives: Reddit JSON → Reddit RSS → Redlib. Skipped for 20 minutes when Reddit blocks them. Merged by post id.')),

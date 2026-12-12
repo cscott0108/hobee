@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/archive.dart';
 import 'package:hobee/db.dart';
+import 'package:hobee/filters.dart';
 import 'package:hobee/find.dart';
 import 'package:hobee/models.dart';
 import 'package:hobee/public_sources.dart';
@@ -49,5 +50,19 @@ void main() {
     final got = {for (final p in await Db.load(src)) p.id: statusOf(p)};
     expect(got, {'b': PostStatus.live, 'c': PostStatus.removed, 'd': PostStatus.live, 'old': PostStatus.archive});
     expect(pageSaved.value?.source, src);
+  });
+
+  test('Hide removed posts hides them unless the Removed chip is chosen', () {
+    final gone = Post.fromJson(row('c', 300)..['_hobee_missing'] = true)!;
+    final flagged = Post.fromJson(row('e', 300)..['removed_by_category'] = 'moderator')!;
+    final up = Post.fromJson(row('b', 400))!;
+    expect(hideRemoved.value, isTrue, reason: 'on by default');
+    expect([gone, flagged, up].where(removedHidden).map((p) => p.id), ['c', 'e']);
+    statusFilter.value = {PostStatus.removed};
+    expect(removedHidden(gone), isFalse);
+    statusFilter.value = {};
+    hideRemoved.value = false;
+    expect(removedHidden(gone), isFalse);
+    hideRemoved.value = true;
   });
 }

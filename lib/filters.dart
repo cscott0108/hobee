@@ -69,6 +69,13 @@ final hideDupes = ValueNotifier<bool>(false);
 final hideDupesDeep = ValueNotifier<bool>(false);
 /// Deep Search: hide tiles whose image is gone everywhere instead of showing 'Image gone'.
 final hideGone = ValueNotifier<bool>(false);
+/// Hide posts known to be removed or deleted from Reddit (flagged by the archive, or missing from Reddit's own
+/// listing). On by default; choosing the Removed chip still shows them.
+final hideRemoved = ValueNotifier<bool>(true);
+
+/// True when [p] is hidden by 'Hide removed posts' under the current chips.
+bool removedHidden(Post p) =>
+    hideRemoved.value && !statusFilter.value.contains(PostStatus.removed) && statusOf(p) == PostStatus.removed;
 /// Hide posts, subs and profiles marked 18+. Off unless turned on in Settings.
 final hideAdult = ValueNotifier<bool>(false);
 
@@ -232,7 +239,7 @@ class Rel {
   }
 }
 
-final viewFilters = Listenable.merge([relevanceSort, followingRelevance, Rel.ready, mediaFilter, statusFilter, dateRange, searchQuery, hideRead, hideDupes, hideDupesDeep, hideGone, hideAdult, srSort, RemovedMedia.version]);
+final viewFilters = Listenable.merge([relevanceSort, followingRelevance, Rel.ready, mediaFilter, statusFilter, dateRange, searchQuery, hideRead, hideDupes, hideDupesDeep, hideGone, hideRemoved, hideAdult, srSort, RemovedMedia.version]);
 
 // ---- filters remembered per screen (home feeds vs Deep Search) ----
 String _scope = 'main';
@@ -336,6 +343,8 @@ Future<void> loadFilterPrefs() async {
   hideAdult.value = sp.getBool('hideAdult') ?? false;
   hideAdult.addListener(() => sp.setBool('hideAdult', hideAdult.value));
   hideGone.addListener(() => sp.setBool('hideGone', hideGone.value));
+  hideRemoved.value = sp.getBool('hideRemoved') ?? true;
+  hideRemoved.addListener(() => sp.setBool('hideRemoved', hideRemoved.value));
   hideDupes.addListener(() => sp.setBool('hideDupes', hideDupes.value));
   videoFrameHashing.value = sp.getBool('videoFrameHashing') ?? false;
   videoFrameHashing.addListener(() => sp.setBool('videoFrameHashing', videoFrameHashing.value));
@@ -423,6 +432,7 @@ bool _statusOk(Post p, bool deep) => !deep || statusFilter.value.isEmpty || stat
 bool matches(Post p) {
   if (!kindMatches(p, mediaFilter.value)) return false;
   if (!_statusOk(p, hasStatus(currentSource.value))) return false;
+  if (removedHidden(p)) return false;
   return baseMatches(p);
 }
 
@@ -447,6 +457,10 @@ List<Post> filterAndCount(List<Post> all) {
     if (sr && hv && Viewed.has(p.author)) continue;
     if (hits != null && !hits.containsKey(p.id)) continue;
     if (!baseMatches(p, text: hits == null, typos: typos)) continue;
+    if (removedHidden(p)) {
+      if (deep && kindMatches(p, mf)) c[PostStatus.removed] = (c[PostStatus.removed] ?? 0) + 1; // the chip still shows how many
+      continue;
+    }
     final st = _statusOk(p, deep);
     if (st && kindMatches(p, mf)) out.add(p);
     if (st) {
@@ -772,6 +786,8 @@ Future<void> showFilterSheet(BuildContext context) => _sheet(context, (ctx) => L
           if (currentSource.value.startsWith('deep:') || isFollowing(effectiveSource()))
             _row(ctx, Icons.hide_image_outlined, 'Hide gone images', () => hideGone.value = !hideGone.value,
                 trailing: Switch(value: hideGone.value, onChanged: (v) => hideGone.value = v)),
+          _row(ctx, Icons.delete_sweep_outlined, 'Hide removed posts', () => hideRemoved.value = !hideRemoved.value,
+              trailing: Switch(value: hideRemoved.value, onChanged: (v) => hideRemoved.value = v)),
           _row(ctx, Icons.date_range, r == null ? 'Date range…' : '${_d(r.start)} to ${_d(r.end)}', () async {
             Navigator.pop(ctx);
             await const FilterBar()._pickDate(context);
