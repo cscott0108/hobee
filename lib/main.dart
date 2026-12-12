@@ -111,10 +111,10 @@ Future<void> _main() async {
   await _safe('hide', HideGestures.load);
   await _safe('auth', Auth.i.init);
   await _safe('session', RedditSession.load);
-  // Thumbs are decoded at display size (cacheWidth); the extra room holds the viewer's prefetched originals
-  // (decoded up to 4096 px, Phase 2), which a 120 MB cache evicted before they were shown.
+  // Thumbs are decoded at display size (cacheWidth). 256 MB used to leave room for the viewer's prefetched
+  // originals; loading ahead is off by default now, and a full 256 MB cache was most of Hobees' memory in use.
   PaintingBinding.instance.imageCache
-    ..maximumSizeBytes = 256 << 20
+    ..maximumSizeBytes = 128 << 20
     ..maximumSize = 600;
   runApp(const HobeeApp());
   // Startup counts as finished once the first frames are on screen. The old fixed 6 s timer also fired safe
