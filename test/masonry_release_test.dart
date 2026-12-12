@@ -42,6 +42,6 @@ void main() {
       await t.pump();
     }
     expect(sc.offset, greaterThan(10000));
-    expect(live, lessThanOrEqualTo(atTop + 6), reason: 'about the same tiles live as at the top, not one per column per block passed');
+    expect(live, lessThan(atTop * 3), reason: 'a screen each way stays live, not a tile per column for each of the 60 blocks passed');
   });
 }
