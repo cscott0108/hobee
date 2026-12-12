@@ -69,6 +69,7 @@ class ViewerBack {
     final i = s.index.clamp(0, s.entries.length - 1);
     if (s.entries.isEmpty) return true;
     WidgetsBinding.instance.addPostFrameCallback((_) => reopen(s.entries, i));
+    WidgetsBinding.instance.ensureVisualUpdate(); // that frame comes even if nothing else changed
     return true;
   }
 
