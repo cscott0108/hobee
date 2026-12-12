@@ -515,7 +515,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           valueListenable: hideRemoved,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Hide removed posts'),
-            subtitle: const Text('Skips posts removed or deleted from Reddit: marked so by the archive, or no longer in Reddit's newest listing. Choosing the Removed chip still shows them.'),
+            subtitle: const Text('Skips posts removed or deleted from Reddit: marked so by the archive, or no longer in Reddit’s newest listing. Choosing the Removed chip still shows them.'),
             value: on,
             onChanged: (v) => hideRemoved.value = v,
           ),
