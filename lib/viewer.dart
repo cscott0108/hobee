@@ -205,7 +205,7 @@ class _ViewerState extends State<Viewer> {
   /// Start decoding the next images' originals so swiping to them is instant. Same provider and size cap as
   /// the viewer, so the decoded image is reused from the cache. Errors are ignored here; the page retries.
   void _prefetch(int from) {
-    if (!mounted) return;
+    if (!mounted || !prefetchAhead.value) return;
     final maxPx = viewerMaxPx(context);
     final deep = isDeep(currentSource.value);
     for (final k in prefetchTargets(widget.entries, from)) {

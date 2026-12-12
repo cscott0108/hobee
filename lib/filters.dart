@@ -326,6 +326,8 @@ Future<void> loadFilterPrefs() async {
   saveTo.value = sp.getString('saveTo') == 'phone' ? SaveTo.phone : SaveTo.hobees;
   saveTo.addListener(() => sp.setString('saveTo', saveTo.value.name));
   originalQuality.addListener(() => sp.setBool('originalQuality', originalQuality.value));
+  prefetchAhead.value = sp.getBool('prefetchAhead') ?? false;
+  prefetchAhead.addListener(() => sp.setBool('prefetchAhead', prefetchAhead.value));
   originalShapeGrid.value = sp.getBool('originalShapeGrid') ?? true;
   originalShapeGrid.addListener(() => sp.setBool('originalShapeGrid', originalShapeGrid.value));
   hideDupes.value = sp.getBool('hideDupes') ?? false;

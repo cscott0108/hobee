@@ -406,6 +406,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         ValueListenableBuilder(
+          valueListenable: prefetchAhead,
+          builder: (_, on, _) => SwitchListTile(
+            title: const Text('Load next pictures ahead'),
+            subtitle: const Text('The viewer loads the next two pictures while you look at one, so swiping is instant. Uses more memory.'),
+            value: on,
+            onChanged: (v) => prefetchAhead.value = v,
+          ),
+        ),
+        ValueListenableBuilder(
           valueListenable: cleanJpegs,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Clean up compression'),
