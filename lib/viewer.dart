@@ -454,6 +454,13 @@ class PhotoFallbackState extends State<PhotoFallback> {
   /// True once the current full-size URL has decoded.
   bool loaded = false;
   bool _toldRemoved = false;
+  int _bytes = 0; // the decoded picture this page shows (logging only)
+
+  @override
+  void initState() {
+    super.initState();
+    Diag.viewerPages++;
+  }
   String? _watchKey;
   ImageStream? _stream;
   ImageStreamListener? _listener;
@@ -470,6 +477,8 @@ class PhotoFallbackState extends State<PhotoFallback> {
   @override
   void dispose() {
     _unwatch();
+    Diag.viewerPages--;
+    Diag.viewerBytes -= _bytes;
     super.dispose();
   }
 
@@ -488,7 +497,10 @@ class PhotoFallbackState extends State<PhotoFallback> {
     _watchKey = key;
     loaded = false;
     final s = p.resolve(createLocalImageConfiguration(context));
-    final l = ImageStreamListener((_, sync) {
+    final l = ImageStreamListener((info, sync) {
+      final b = info.image.width * info.image.height * 4;
+      Diag.viewerBytes += b - _bytes;
+      _bytes = b;
       if (!mounted || _watchKey != key || loaded) return;
       if (sync) {
         loaded = true; // already decoded (prefetched): show it in this build

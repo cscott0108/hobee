@@ -51,6 +51,18 @@ String perfNote({
     '${[for (final k in memKeys) if (mem[k] != null) ';${k}_mb=${mem[k]}'].join()}'
     '${threads == null ? '' : ';threads=$threads'}${work.isEmpty ? '' : ';$work'}${context.isEmpty ? '' : ';$context'}';
 
+/// Counts for the performance samples (logging only, no effect on the app): grid tiles that exist right now,
+/// viewer pages and the pictures they decoded, and Android's "memory is low" signals (Flutter wipes its picture
+/// cache, and its count of pictures in use, on each one).
+class Diag {
+  static int tiles = 0, viewerPages = 0, viewerBytes = 0, pressure = 0;
+
+  static String note() {
+    final c = PaintingBinding.instance.imageCache;
+    return 'tiles=$tiles;viewer_pages=$viewerPages;viewer_mb=${viewerBytes >> 20};pending=${c.pendingImageCount};pressure=$pressure';
+  }
+}
+
 /// Performance samples in the pace log (rows of kind `perf`): CPU, memory, picture cache and smoothness every
 /// [every] while Hobees is on screen, and shortly after moments that cost work (switching feeds, searching,
 /// opening the viewer). Nothing is sampled in the background, and nothing leaves the phone.
@@ -160,7 +172,7 @@ class PerfLog {
       final note = perfNote(
         why: why, cpu: cpu, rssMb: ProcessInfo.currentRss >> 20, peakMb: ProcessInfo.maxRss >> 20,
         imgCount: cache.currentSize, imgMb: cache.currentSizeBytes >> 20, imgLive: cache.liveImageCount, f: frames,
-        mem: mem, threads: threads, work: _safe(work), context: _safe(context),
+        mem: mem, threads: threads, work: _safe(work), context: '${_safe(context)};${Diag.note()}',
       );
       frames.reset();
       await write(note);
@@ -183,6 +195,12 @@ class PerfLog {
 }
 
 class _Lifecycle with WidgetsBindingObserver {
+  @override
+  void didHaveMemoryPressure() {
+    Diag.pressure++;
+    if (PerfLog._timer != null) PerfLog.sample('pressure').ignore();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) {

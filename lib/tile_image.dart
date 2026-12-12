@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'archive.dart' show isGoneError, isRefusedError;
 import 'models.dart';
+import 'perf_log.dart' show Diag;
 import 'video_poster.dart';
 
 /// Addresses a grid tile can show for [m], in order: the small preview, Reddit's resized copy, and for pictures
@@ -48,6 +49,18 @@ class TileImage extends StatefulWidget {
 class _TileImageState extends State<TileImage> {
   int i = 0;
   bool allGone = true, allRefused = true;
+
+  @override
+  void initState() {
+    super.initState();
+    Diag.tiles++;
+  }
+
+  @override
+  void dispose() {
+    Diag.tiles--;
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(TileImage old) {
