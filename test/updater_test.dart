@@ -62,7 +62,7 @@ void main() {
     expect(offered, [4405]);
     await Updater.checkQuietly();
     expect(asks, 2, reason: 'coming back within 6 hours does not ask again');
-    Updater.resetChecks();
+    Updater.resetChecks(offered: false); // as if 6 hours had passed
     await Updater.checkQuietly();
     expect(offered, [4405], reason: 'the same build is offered once');
     Updater.client = http.Client.new;

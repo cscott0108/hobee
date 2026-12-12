@@ -133,9 +133,9 @@ class Updater {
   /// Shows the offer (test seam).
   static void Function(Release r) offer = _offerBar;
   @visibleForTesting
-  static void resetChecks() {
+  static void resetChecks({bool offered = true}) {
     _checkedAt = null;
-    _offered = 0;
+    if (offered) _offered = 0;
   }
 
   /// On start and when you come back (at most every [recheckEvery]), when on: waits until Hobees is unlocked,
