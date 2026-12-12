@@ -313,12 +313,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   Future<void> _switch() async {
+    if (!_active) return;
     final src = effectiveSource();
     if (src != _loaded) {
       _ahead.clear();
       _aheadAt = 0;
     }
-    final src = effectiveSource();
     // Same source with pages already in memory (e.g. back from a profile or the viewer): keep them, no refetch.
     if (src == _loaded && _all.isNotEmpty) {
       _rebuild();
