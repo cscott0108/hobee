@@ -413,11 +413,14 @@ bool baseMatches(Post p, {bool text = true, bool typos = true}) {
   return !text || textMatches(p, searchTerms, typos: typos);
 }
 
+/// Pages that show Live / Archive / Removed: Deep Search profiles and subreddit pages.
+bool hasStatus(String source) => isDeep(source) || isSubSearch(source);
+
 bool _statusOk(Post p, bool deep) => !deep || statusFilter.value.isEmpty || statusFilter.value.contains(statusOf(p));
 
 bool matches(Post p) {
   if (!kindMatches(p, mediaFilter.value)) return false;
-  if (!_statusOk(p, isDeep(currentSource.value))) return false;
+  if (!_statusOk(p, hasStatus(currentSource.value))) return false;
   return baseMatches(p);
 }
 
@@ -427,7 +430,7 @@ void publishCounts(List<Post> all) => filterAndCount(all);
 /// One pass: publishes chip counts and returns the posts that match every filter.
 /// (Was two passes per change, each running the typo matcher over every post.)
 List<Post> filterAndCount(List<Post> all) {
-  final deep = isDeep(currentSource.value);
+  final deep = hasStatus(currentSource.value);
   final sr = isSubSearch(currentSource.value);
   final hv = Viewed.hide.value;
   final hits = Rel.hitsFor(all);
@@ -562,7 +565,7 @@ class FilterBar extends StatelessWidget {
       listenable: Listenable.merge([viewFilters, subSort, currentSource, chipCounts]),
       builder: (_, _) {
         final r = dateRange.value;
-        final deep = isDeep(currentSource.value);
+        final deep = hasStatus(currentSource.value);
         final n = chipCounts.value;
         String lbl(String t, Object k) => n.isEmpty ? t : '$t ${n[k] ?? 0}';
         return Column(children: [

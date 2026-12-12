@@ -97,6 +97,8 @@ class SubSearch {
       if (x != null) posts.add(x);
     }
     await Db.savePosts(source, posts);
+    // The newest page of a plain subreddit page: mark which posts Reddit still lists (in the background).
+    if (before == null && r == null && p.q.isEmpty && p.author.isEmpty) unawaited(Archive.markSubLive(source, p.sub, posts));
     final full = rows.any((d) => d['_hobee_full'] == true) || rows.length >= 100;
     if (fromStart && cur != null) return posts.length;
     if (!full && r != null) return posts.isEmpty ? -1 : posts.length; // range ran out, not the sub
