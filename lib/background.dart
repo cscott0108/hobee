@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
+import 'app_active.dart';
 import 'following.dart';
 import 'pace_log.dart';
 import 'follows.dart';
@@ -96,6 +97,8 @@ class BackgroundRefresh {
     final end = now().add(maxRun);
     var first = true;
     while (now().isBefore(end)) {
+      // Hobees is open: its own update carries on, so this run stops (checked between batches).
+      if (await AppActive.openElsewhere(now: now)) break;
       final n = await Following.fetchMore(src, fromStart: first);
       first = false;
       if (n < 0 || !Following.refreshing(src)) break;

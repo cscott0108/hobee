@@ -120,7 +120,7 @@ Future<void> _main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) => Timer(const Duration(seconds: 2), () => sp.setBool('booting', false)));
   AppLifecycleListener(onPause: () => sp.setBool('booting', false), onDetach: () => sp.setBool('booting', false));
   AppLifecycleListener(onPause: AppLock.paused, onResume: AppLock.resumed);
-  AppActive.watch();
+  AppActive.watch(sp);
   // A link shared to Hobees: read after the app lock had its say on start or resume, so it waits behind it.
   WidgetsBinding.instance.addPostFrameCallback((_) => SharedLinks.check());
   AppLifecycleListener(onResume: SharedLinks.check);

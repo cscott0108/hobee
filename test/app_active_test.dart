@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/app_active.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   tearDown(() => AppActive.set(true));
@@ -21,5 +22,15 @@ void main() {
     AppActive.set(true);
     await Future<void>.delayed(Duration.zero);
     expect(done, isTrue);
+  });
+
+  test('the background refresh sees an open app for two beats, then not', () async {
+    final t0 = DateTime(2026, 12, 11, 17);
+    SharedPreferences.setMockInitialValues({AppActive.onScreenKey: t0.millisecondsSinceEpoch});
+    expect(await AppActive.openElsewhere(now: () => t0.add(const Duration(minutes: 3))), isTrue);
+    expect(await AppActive.openElsewhere(now: () => t0.add(const Duration(minutes: 5))), isFalse,
+        reason: 'a killed app no longer holds the background refresh back');
+    SharedPreferences.setMockInitialValues({});
+    expect(await AppActive.openElsewhere(now: () => t0), isFalse);
   });
 }
