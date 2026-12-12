@@ -210,3 +210,14 @@ Widget masonrySliver(List<double> aspects, int cols, Widget Function(int index) 
     ]);
   });
 }
+
+/// Tiles to load ahead of a scroll: those whose top lies in the band [ahead] past the area the list already builds
+/// ([built] beyond the screen), in the direction you're scrolling ([down]), nearest first. Behind you nothing is
+/// loaded; what's far behind falls out of the picture cache by itself.
+List<String> aheadOf(Map<String, double> tops, double offset, double viewport, bool down, {required double built, required double ahead}) {
+  final from = down ? offset + viewport + built : offset - built - ahead;
+  final to = from + ahead;
+  final hits = [for (final e in tops.entries) if (e.value >= from && e.value < to) e];
+  hits.sort((a, b) => down ? a.value.compareTo(b.value) : b.value.compareTo(a.value));
+  return [for (final e in hits) e.key];
+}
