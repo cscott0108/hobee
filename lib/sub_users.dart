@@ -9,14 +9,17 @@ import 'nav.dart';
 import 'find.dart';
 import 'sub_search.dart';
 import 'viewed.dart';
+import 'viewer_back.dart';
 
 // ---------- open a profile from anywhere ----------
 
 /// One tap: close any pushed screens and open [name]'s Deep Search.
 void openAuthor(BuildContext context, String name) {
   if (!canOpenAuthor(name)) return;
+  final spot = ViewerBack.leaving();
   Navigator.of(context).popUntil((r) => r.isFirst);
   openDeepSearch(user: name);
+  ViewerBack.opened(spot);
 }
 
 /// Open subreddit [sub] in Deep Search (no login), e.g. from the viewer. A user's own profile space (u_name)
@@ -26,9 +29,11 @@ void openSubreddit(BuildContext context, String sub) {
   if (s.toLowerCase().startsWith('u_')) return openAuthor(context, s.substring(2));
   if (!validSub.hasMatch(s)) return;
   final cur = deepSource.value;
+  final spot = ViewerBack.leaving();
   Navigator.of(context).popUntil((r) => r.isFirst);
   openSubSearch(s);
   rememberPrev(cur, deepSource.value ?? '');
+  ViewerBack.opened(spot);
 }
 
 bool canOpenSub(String s) => s.toLowerCase().startsWith('u_') ? canOpenAuthor(s.substring(2)) : validSub.hasMatch(s);

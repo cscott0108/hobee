@@ -21,6 +21,7 @@ import 'saved.dart';
 import 'screen_awake.dart';
 import 'source_bar.dart';
 import 'sub_users.dart';
+import 'viewer_back.dart';
 import 'removed_media.dart';
 import 'nav.dart';
 
@@ -66,6 +67,7 @@ class _ViewerState extends State<Viewer> {
   void dispose() {
     // After this frame, once the pages are gone: their pictures can then really be freed.
     WidgetsBinding.instance.addPostFrameCallback((_) => releaseViewerImages());
+    ViewerBack.unregister(this);
     viewerZoomed.removeListener(_zoomChanged);
     videoControlsShown.removeListener(_videoUi);
     ScreenAwake.viewerClosed();
@@ -105,6 +107,8 @@ class _ViewerState extends State<Viewer> {
       Interest.opened(widget.entries[widget.start].post);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _prefetch(widget.start));
+    // Opening a user or subreddit from here: back comes back to this picture.
+    if (!widget.local) ViewerBack.register(this, () => (entries: widget.entries, index: cur));
   }
 
   Future<void> _download({bool all = false}) async {
