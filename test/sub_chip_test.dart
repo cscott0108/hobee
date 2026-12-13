@@ -35,10 +35,10 @@ void main() {
   }
 
   testWidgets('subreddit chip opens that subreddit; Back returns to the Following list', (t) async {
-    await openViewerWith(t, const SubChip('CosplayGirlsNSFW'));
+    await openViewerWith(t, const SubChip('sample_sub_two'));
     await t.tap(find.byKey(const Key('sub-chip')));
     await t.pumpAndSettle();
-    expect(deepSource.value, subKey('CosplayGirlsNSFW'));
+    expect(deepSource.value, subKey('sample_sub_two'));
     expect(mainTab.value, 1);
     expect(deepPrev.value, 'fol:1');
     expect(deepReturn.value, isNull, reason: 'the subreddit-results slot stays free');
@@ -52,7 +52,7 @@ void main() {
     await openViewerWith(t, const SubChip('u_asphyxiangel'));
     await t.tap(find.byKey(const Key('sub-chip')));
     await t.pumpAndSettle();
-    expect(deepSource.value, 'deep:asphyxiangel');
+    expect(deepSource.value, 'deep:sample_channel');
     expect(deepReturn.value, isNull);
     expect(deepPrev.value, 'fol:1', reason: 'Back returns to the Following list');
   });
@@ -66,7 +66,7 @@ void main() {
   });
 
   test('grid tiles name the subreddit only in mixed feeds', () {
-    expect(showTileSub('fol:1', 'chubby'), isTrue, reason: 'Following list');
+    expect(showTileSub('fol:1', 'sample_sub_one'), isTrue, reason: 'Following list');
     expect(showTileSub('deep:amy', 'pics'), isTrue, reason: 'a profile');
     expect(showTileSub('u/amy', 'pics'), isTrue);
     expect(showTileSub('r/pics', 'pics'), isFalse, reason: 'inside one subreddit');
@@ -76,7 +76,7 @@ void main() {
   });
 
   testWidgets('the tile label reads r/name', (t) async {
-    await t.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: TileSub('chubby')))));
-    expect(find.text('r/chubby'), findsOneWidget);
+    await t.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: TileSub('sample_sub_one')))));
+    expect(find.text('r/sample_sub_one'), findsOneWidget);
   });
 }

@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
-  const ch = Follow(FollowKind.sub, 'AsianPussyAss');
+  const ch = Follow(FollowKind.sub, 'sampleuserone');
 
   setUpAll(() {
     sqfliteFfiInit();
@@ -35,25 +35,25 @@ void main() {
 
     Following.checking.value = ch.key;
     await t.pump();
-    expect(find.text('Checking r/AsianPussyAss for new posts…'), findsOneWidget);
+    expect(find.text('Checking r/sampleuserone for new posts…'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     Following.checking.value = null;
     Following.lastCheck.value = (key: ch.key, posts: 12, media: 31, error: null);
     await t.pump();
-    expect(find.text('Found 12 new posts (31 pictures and videos) in r/AsianPussyAss'), findsOneWidget);
+    expect(find.text('Found 12 new posts (31 pictures and videos) in r/sampleuserone'), findsOneWidget);
     await t.tap(find.byKey(const Key('searched-update')));
     expect((updates, done), (1, 1));
 
     Following.lastCheck.value = (key: ch.key, posts: 0, media: 0, error: 'timed out');
     await t.pump();
-    expect(find.text("Couldn't check r/AsianPussyAss: timed out"), findsOneWidget);
+    expect(find.text("Couldn't check r/sampleuserone: timed out"), findsOneWidget);
     await t.tap(find.byKey(const Key('searched-retry')));
     expect(retries, 1);
 
     Following.lastCheck.value = (key: ch.key, posts: 0, media: 0, error: null);
     await t.pump();
-    expect(find.text('r/AsianPussyAss is up to date'), findsOneWidget);
+    expect(find.text('r/sampleuserone is up to date'), findsOneWidget);
     await t.pump(const Duration(seconds: 5));
     expect(done, 2, reason: 'goes away after a few seconds');
 
