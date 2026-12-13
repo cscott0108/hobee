@@ -65,7 +65,7 @@ void main() {
         i % 1000 == 0
             ? post(i, sub: 'sampleuserone', title: 'tagged')
             : i % 10 == 0
-                ? post(i, title: 'asian sunset $i') // 'asi', 'asia', 'asian' match these 5,000 too
+                ? post(i, title: 'sample sunset $i') // 'sam', 'samp', 'sample' match these 5,000 too
                 : post(i, sub: 'sub${i % 300}', author: 'user${i % 500}'),
     ];
     for (var i = 0; i < posts.length; i += 5000) {
