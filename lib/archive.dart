@@ -393,6 +393,9 @@ class Archive {
   static int _ts(Map d) => ((d['created_utc'] ?? 0) is num) ? (d['created_utc'] as num).toInt() : int.tryParse('${d['created_utc']}') ?? 0;
 
   /// One page from every enabled/available archive + one live Reddit page. Returns new posts, -1 when done.
+  /// The page's date filter in epoch seconds (end exclusive), set from the filters at app start.
+  static ({int start, int end})? Function() window = () => null;
+
   static Future<int> fetchMore(String source, {bool fromStart = false}) async {
     final (name, sub) = deepParts(source);
     final (mainCur, done) = await Db.cursor(source);
@@ -407,13 +410,27 @@ class Archive {
     }
     // Refresh (fromStart) re-reads the newest page but keeps the saved paging position.
     final keepPos = fromStart && (archCur != null || archDone);
-    final before = fromStart ? null : int.tryParse(archCur ?? '');
+    var before = fromStart ? null : int.tryParse(archCur ?? '');
+    // A date filter whose dates the paging hasn't reached yet: ask the archives straight for those dates, with
+    // their own position, so the full history's position (and so no gap in it) is untouched.
+    final w = fromStart || archDone ? null : window();
+    String? winKey;
+    if (w != null && (before == null || before > w.end)) {
+      winKey = 'arch|$source|win:${w.start}-${w.end}';
+      final (wc, wd) = await Db.cursor(winKey);
+      final wb = int.tryParse(wc ?? '') ?? w.end;
+      if (wd || wb <= w.start) return -1;
+      before = wb;
+    }
     final providers = archDone && !fromStart ? <ArchiveProvider>[] : ArchiveConfig.order.value.where(ArchiveConfig.enabled.value.contains).toList();
     final byId = <String, Map<String, dynamic>>{};
     final nextPer = <int>[];
     final statuses = <ProviderStatus>[];
     // Live Reddit page and every archive host run at the same time (each host keeps its own pacing).
-    final liveF = _livePage(source, name, sub, fromStart);
+    // (Not for a date filter's older dates: the live listing only has the newest posts.)
+    final liveF = winKey != null
+        ? Future.value((<String>{}, <ProviderStatus>[], false, <Map<String, dynamic>>[]))
+        : _livePage(source, name, sub, fromStart);
     liveF.then((_) {}, onError: (_) {}); // handled when awaited below; avoids an unhandled-error report meanwhile
     Future<(ArchiveProvider, List<Map<String, dynamic>>, int?, Object?)> one(ArchiveProvider p) async {
       try {
@@ -492,6 +509,14 @@ class Archive {
     // freeze paging on the same page). If every provider failed, the old cursor is kept for a retry
     // and the search is NOT marked finished.
     final archOk = statuses.where((s) => s.provider != null && s.ok).isNotEmpty;
+    if (winKey != null) {
+      if (archOk) {
+        final next = nextPer.isEmpty ? null : nextPer.reduce((a, b) => a > b ? a : b);
+        final b = before!;
+        await Db.setCursor(winKey, next == null || next <= w!.start ? null : '${next >= b ? b - 1 : next}');
+      }
+      return posts.length;
+    }
     if (keepPos) {
       // leave archive cursor as saved
     } else if (providers.isNotEmpty && archOk) {

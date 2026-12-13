@@ -60,3 +60,40 @@ class AppActive {
     return c.future;
   }
 }
+
+/// A user or subreddit page loading: the Following round waits until it's done (and a few seconds more, as a
+/// page often asks for its next batch right away), so the page gets the archive's whole allowance.
+class PageLoad {
+  static int _n = 0;
+  static DateTime? _ended;
+  static const settle = Duration(seconds: 5);
+  @visibleForTesting
+  static Duration poll = const Duration(milliseconds: 500);
+
+  static Future<T> run<T>(Future<T> Function() f) async {
+    _n++;
+    try {
+      return await f();
+    } finally {
+      _n--;
+      _ended = DateTime.now();
+    }
+  }
+
+  static bool get busy {
+    final e = _ended;
+    return _n > 0 || (e != null && DateTime.now().difference(e) < settle);
+  }
+
+  static Future<void> wait() async {
+    while (busy) {
+      await Future<void>.delayed(poll);
+    }
+  }
+
+  @visibleForTesting
+  static void reset() {
+    _n = 0;
+    _ended = null;
+  }
+}

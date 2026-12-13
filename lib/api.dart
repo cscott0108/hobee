@@ -1,3 +1,4 @@
+import 'app_active.dart' show PageLoad;
 import 'following.dart';
 import 'net_guard.dart';
 import 'reddit_session.dart';
@@ -47,8 +48,9 @@ class Api {
   /// Fetch next page for source, cache it, return number of new posts. Returns -1 if done.
   static Future<int> fetchMore(String source, {bool fromStart = false}) async {
     if (NetGuard.paused) throw const NetPausedException();
-    if (isSubSearch(source)) return SubSearch.fetchMore(source, fromStart: fromStart);
-    if (isDeep(source)) return Archive.fetchMore(source, fromStart: fromStart);
+    // A user or subreddit page you opened goes first: the Following round waits while it loads.
+    if (isSubSearch(source)) return PageLoad.run(() => SubSearch.fetchMore(source, fromStart: fromStart));
+    if (isDeep(source)) return PageLoad.run(() => Archive.fetchMore(source, fromStart: fromStart));
     if (isFollowing(source)) {
       // Refresh rounds run in FollowingRefresher (not tied to the grid's timeout); the grid reloads on
       // Following.version. Scrolling pages back only while no round is running.

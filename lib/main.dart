@@ -132,6 +132,10 @@ Future<void> _main() async {
   Timer(const Duration(seconds: 5), () => _safe('channels', () => Db.backfillChannels()));
   // A newer Hobees release on GitHub (Settings → Updates → Check when Hobees opens).
   Timer(const Duration(seconds: 8), () => _safe('update', Updater.checkQuietly));
+  Archive.window = () {
+    final r = dateRange.value;
+    return r == null ? null : (start: r.start.millisecondsSinceEpoch ~/ 1000, end: r.end.add(const Duration(days: 1)).millisecondsSinceEpoch ~/ 1000);
+  };
   AppLifecycleListener(onResume: () => _safe('update', Updater.checkQuietly)); // at most every 6 h
   // CPU, memory and smoothness samples in the pace log while Hobees is on screen.
   PerfLog.work = () {
