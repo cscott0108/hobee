@@ -49,7 +49,7 @@ void main() {
   });
 
   testWidgets("a user's profile space (u_name) opens the user", (t) async {
-    await openViewerWith(t, const SubChip('u_asphyxiangel'));
+    await openViewerWith(t, const SubChip('u_sample_channel'));
     await t.tap(find.byKey(const Key('sub-chip')));
     await t.pumpAndSettle();
     expect(deepSource.value, 'deep:sample_channel');
