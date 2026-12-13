@@ -295,7 +295,15 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Future<void> _seek() async {
     if (!_active || restoringFilters) return;
     final r = dateRange.value;
-    if (r == null || seeking) return;
+    if (r == null) {
+      // Dates cleared: the full history may have more again.
+      final src = effectiveSource();
+      final (_, d) = await Db.cursor(src);
+      if (mounted && src == effectiveSource() && done != d) setState(() => done = d);
+      _checkEndSoon();
+      return;
+    }
+    if (seeking) return;
     final src = effectiveSource();
     setState(() { seeking = true; seekMsg = 'Looking for older posts…'; });
     final err = await pageUntil(src, r.start, (pages, oldest) {
@@ -704,9 +712,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
         // Switched source mid-load; the new source's first page was skipped by the guard above.
         again = entries.isEmpty;
       } else {
-        if (n < 0) done = true;
         final (_, d) = await Db.cursor(src);
-        done = d;
+        // n < 0 also when a date filter's dates are all loaded (the full history may go on).
+        done = d || n < 0;
         await _fromDb();
         // Keep fetching if this page had no media but more pages exist.
         again = !done && sc.hasClients && sc.position.maxScrollExtent < 600 && dateRange.value == null && _auto < 6;

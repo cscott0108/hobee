@@ -296,6 +296,7 @@ class Following {
     PaceLog.gapMs = gap.inMilliseconds;
     PaceLog.inFlight = inFlight;
     await AppActive.wait(); // the round goes on when you come back, not while Hobees is in the background
+    await PageLoad.wait(); // a user or subreddit page you opened goes first
     final l = _last;
     if (l != null) {
       final wait = gap - DateTime.now().difference(l);

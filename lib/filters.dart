@@ -1,6 +1,6 @@
 import 'dedupe.dart';
 import 'masonry.dart';
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'relevance.dart';
 import 'viewed.dart';
 import 'dart:async';
@@ -246,13 +246,17 @@ String _scope = 'main';
 DateTimeRange? _pendingDeep;
 
 /// Pre-set the Deep Search date filter (used by time-window suggestions).
-void presetDeepRange(DateTimeRange r) {
-  if (_scope == 'deep') {
-    dateRange.value = r;
-  } else {
-    _pendingDeep = r;
-  }
-}
+void presetDeepRange(DateTimeRange r) => _pendingDeep = r; // applied when the page opens
+
+/// The date filter belongs to the page it was set on: opening another page starts without one, and coming
+/// back (Back, the back-to-picture chain) puts it back.
+final _rangeBy = <String, DateTimeRange>{};
+
+/// Which date filter a page opens with (and remembers a change on the page you're on).
+@visibleForTesting
+DateTimeRange? rangeForPage(String src) => _rangeBy[src];
+@visibleForTesting
+void rememberRange(String src, DateTimeRange? r) => r == null ? _rangeBy.remove(src) : _rangeBy[src] = r;
 String _scopeOf(String src) => src.startsWith('deep:') ? 'deep' : 'main';
 
 void _saveScope(SharedPreferences sp, String scope) {
@@ -265,7 +269,7 @@ void _saveScope(SharedPreferences sp, String scope) {
   }));
 }
 
-void _loadScope(SharedPreferences sp, String scope) {
+void _loadScope(SharedPreferences sp, String scope, {bool dates = false}) {
   // Saved filters are untrusted: any bad value resets that scope instead of crashing (the app must always open).
   MediaFilter m = MediaFilter.all;
   String q = '';
@@ -288,7 +292,8 @@ void _loadScope(SharedPreferences sp, String scope) {
   mediaFilter.value = m;
   searchQuery.value = q;
   statusFilter.value = st;
-  dateRange.value = r;
+  // Dates only at app start, for the page you were on; after that they go with each page (see [rangeForPage]).
+  if (dates) dateRange.value = r;
 }
 
 /// Safe mode: wipe every saved search/filter state so nothing restored can break the app.
@@ -354,17 +359,20 @@ Future<void> loadFilterPrefs() async {
   hideRead.addListener(() => sp.setBool('hideRead', hideRead.value));
   postLayout.addListener(() => sp.setInt('postLayout', postLayout.value.index));
   _scope = _scopeOf(currentSource.value);
-  _loadScope(sp, _scope);
+  _loadScope(sp, _scope, dates: true);
+  if (dateRange.value != null) rememberRange(currentSource.value, dateRange.value);
+  dateRange.addListener(() => rememberRange(currentSource.value, dateRange.value));
   currentSource.addListener(() {
-    final s = _scopeOf(currentSource.value);
-    if (s == _scope) return;
-    _saveScope(sp, _scope);
-    _scope = s;
-    _loadScope(sp, s);
-    if (s == 'deep' && _pendingDeep != null) {
-      dateRange.value = _pendingDeep;
-      _pendingDeep = null;
+    final src = currentSource.value;
+    final s = _scopeOf(src);
+    if (s != _scope) {
+      _saveScope(sp, _scope);
+      _scope = s;
+      _loadScope(sp, s);
     }
+    final want = (s == 'deep' ? _pendingDeep : null) ?? rangeForPage(src);
+    if (s == 'deep') _pendingDeep = null;
+    if (dateRange.value != want) dateRange.value = want;
   });
   for (final n in [mediaFilter, statusFilter, dateRange, searchQuery]) {
     n.addListener(() => _saveScope(sp, _scope));
@@ -551,6 +559,24 @@ class FilterBar extends StatelessWidget {
     if (r != null) dateRange.value = r;
   }
 
+  /// Tapping the date chip: change the dates or clear them (the date picker itself has no Clear).
+  Future<void> _dateMenu(BuildContext context) async {
+    final clear = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.edit_calendar), title: const Text('Change dates'), onTap: () => Navigator.pop(ctx, false)),
+          ListTile(key: const Key('clear-dates'), leading: const Icon(Icons.event_busy), title: const Text('Clear dates'), onTap: () => Navigator.pop(ctx, true)),
+        ]),
+      ),
+    );
+    if (clear == true) {
+      dateRange.value = null;
+    } else if (clear == false && context.mounted) {
+      await _pickDate(context);
+    }
+  }
+
   Future<void> _search(BuildContext context) async {
     final c = TextEditingController(text: searchQuery.value);
     final s = await showDialog<String>(
@@ -637,8 +663,9 @@ class FilterBar extends StatelessWidget {
                       avatar: Icon(Icons.date_range, size: 16, color: cs.primary),
                       label: Text('${_d(r.start)} to ${_d(r.end)}'),
                       visualDensity: VisualDensity.compact,
-                      onPressed: () => _pickDate(context),
+                      onPressed: () => _dateMenu(context),
                       onDeleted: () => dateRange.value = null,
+                      deleteButtonTooltipMessage: 'Clear dates',
                     ),
                   ),
                 for (final f in MediaFilter.values)
