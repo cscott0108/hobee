@@ -43,7 +43,7 @@ void main() {
     final asked = <Uri>[];
     var reddit = 0;
     Future<int> load() => http.runWithClient(() => Archive.fetchMore('deep:window_user'), () => MockClient((q) async {
-          if (q.url.host.contains('reddit')) {
+          if (q.url.host.endsWith('reddit.com') && !q.url.host.contains('arctic')) {
             reddit++;
             return http.Response('no', 403);
           }
