@@ -20,7 +20,7 @@ void main() {
   });
 
   test('what the database narrows a search down to', () {
-    expect(dbSearch('asianpussyass').anyOf, [['asianpussya']]);
+    expect(dbSearch('sampleuserone').anyOf, [['sampleusero']]);
     expect(dbSearch('kitties cute').anyOf, [['kitti'], ['cute']], reason: 'word starts, so plurals still match');
     expect(dbSearch('cats OR dogs').anyOf, [['cats', 'dogs']]);
     expect(dbSearch('cats -dogs').anyOf, [['cats']], reason: 'an excluded word is left to the app');
@@ -37,19 +37,19 @@ void main() {
     const src = 'fol:big';
     final posts = [
       for (var i = 0; i < 50000; i++)
-        i % 1000 == 0 ? post(i, sub: 'asianpussyass', title: 'tagged') : post(i, sub: 'sub${i % 300}', author: 'user${i % 500}'),
+        i % 1000 == 0 ? post(i, sub: 'sampleuserone', title: 'tagged') : post(i, sub: 'sub${i % 300}', author: 'user${i % 500}'),
     ];
     for (var i = 0; i < posts.length; i += 5000) {
       await Db.savePosts(src, posts.sublist(i, i + 5000));
     }
     final sw = Stopwatch()..start();
-    final hits = await Db.loadMatching(src, anyOf: dbSearch('asianpussyass').anyOf);
+    final hits = await Db.loadMatching(src, anyOf: dbSearch('sampleuserone').anyOf);
     sw.stop();
     expect(hits, hasLength(50));
     expect(hits.first.created, greaterThan(hits.last.created), reason: 'newest first');
     expect(sw.elapsedMilliseconds, lessThan(5000), reason: 'took ${sw.elapsedMilliseconds} ms');
 
-    expect(await Db.loadMatching(src, sub: 'ASIANPUSSYASS'), hasLength(50), reason: 'r/ filter through the index');
+    expect(await Db.loadMatching(src, sub: 'SAMPLEUSERONE'), hasLength(50), reason: 'r/ filter through the index');
     expect(await Db.loadMatching(src, author: 'user7'), hasLength(100));
     expect(await Db.loadMatching(src, from: 1700000000 + 49990), hasLength(10), reason: 'date range');
     expect(await Db.loadMatching(src, anyOf: [['tagged', 'nothing-like-this']]), hasLength(50));
@@ -63,15 +63,15 @@ void main() {
     final posts = [
       for (var i = 0; i < 50000; i++)
         i % 1000 == 0
-            ? post(i, sub: 'asianpussyass', title: 'tagged')
+            ? post(i, sub: 'sampleuserone', title: 'tagged')
             : i % 10 == 0
-                ? post(i, title: 'asian sunset $i') // 'asi', 'asia', 'asian' match these 5,000 too
+                ? post(i, title: 'sample sunset $i') // 'sam', 'samp', 'sample' match these 5,000 too
                 : post(i, sub: 'sub${i % 300}', author: 'user${i % 500}'),
     ];
     for (var i = 0; i < posts.length; i += 5000) {
       await Db.savePosts(src, posts.sublist(i, i + 5000));
     }
-    const word = 'asianpussyass';
+    const word = 'sampleuserone';
     for (var n = 1; n <= word.length; n++) {
       final typed = word.substring(0, n);
       if (!dbSearchUsable(typed)) {
@@ -96,11 +96,11 @@ void main() {
       await d.delete(t);
     }
     final pid = await FollowStore.createProfile('S');
-    await FollowStore.add(pid, const [Follow(FollowKind.sub, 'AsianPussyAss'), Follow(FollowKind.user, 'amy')]);
+    await FollowStore.add(pid, const [Follow(FollowKind.sub, 'sampleuserone'), Follow(FollowKind.user, 'amy')]);
     final src = followingKey(pid);
     Following.debugReset();
     Following.fetchPage = (f, {int? after, int? before, int limit = 100}) async => [];
-    expect((await Following.searchedFor(src, 'asianpussyass'))?.key, 'r/asianpussyass');
+    expect((await Following.searchedFor(src, 'sampleuserone'))?.key, 'r/sampleuserone');
     expect((await Following.searchedFor(src, 'u/Amy'))?.key, 'u/amy');
     expect(await Following.searchedFor(src, 'r/amy'), isNull, reason: 'amy is a user here, not a subreddit');
     expect(await Following.searchedFor(src, 'sunset photos'), isNull);

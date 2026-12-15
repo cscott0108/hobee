@@ -220,7 +220,7 @@ class Following {
   /// Whether [key] is still waiting in [source]'s refresh round.
   static bool queued(String source, String key) => _round[source]?.any((f) => f.key == key) ?? false;
 
-  /// A search on a Following list names one of its channels ("asianpussyass", "r/name" or "u/name"): check that
+  /// A search on a Following list names one of its channels ("sampleuserone", "r/name" or "u/name"): check that
   /// channel next, even if it isn't due, so the search shows its newest posts. Returns the channel, or null.
   static Future<Follow?> searchedFor(String source, String query) async {
     final pid = followingProfile(source);
