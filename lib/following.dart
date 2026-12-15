@@ -102,8 +102,16 @@ class Following {
   static bool _quietFor(FollowState s, int nowMs) =>
       s.newest != null && nowMs - s.newest! * 1000 >= const Duration(days: 30).inMilliseconds;
 
-  /// About how many entries a background run checks in an hour (pace log: ~90, with the archive's "slow down"s).
-  static const checksPerHour = 90;
+  /// Entries checked so far by this engine (the background run reports how many it did).
+  static int checksDone = 0;
+
+  /// About how many entries one background run checks (8 minutes; pace log: ~90 with the archive's "slow down"s).
+  static const checksPerRun = 90;
+
+  /// Checks an hour: one run every Settings → Background refresh → How often (one an hour when it's off).
+  /// Test seam.
+  static int Function() checksPerHour = () =>
+      (checksPerRun * 60 / (BackgroundRefresh.enabled.value ? BackgroundRefresh.everyMinutes.value : 60)).round();
   /// The entries you look at most keep the short rest; the others wait longer so every round can finish.
   static const favourites = 30;
   static Set<String> _favs = {};
@@ -119,7 +127,10 @@ class Following {
       ..sort((a, b) => score[b.key]!.compareTo(score[a.key]!));
     _favs = {for (final f in ranked.take(favourites)) f.key};
     final others = follows.where((f) => !_favs.contains(f.key) && !quiet.contains(f.key)).length;
-    _otherRest = others <= 0 ? Duration.zero : Duration(minutes: (others * 60 / (checksPerHour - _favs.length)).ceil());
+    final cap = checksPerHour();
+    // What the favourites leave (at least a third of the hour, for long intervals).
+    final left = cap - _favs.length < cap / 3 ? cap / 3 : (cap - _favs.length).toDouble();
+    _otherRest = others <= 0 ? Duration.zero : Duration(minutes: (others * 60 / left).ceil());
   }
 
   /// How much you look at each entry, from the on-device `interest` table (posts opened or downloaded, time on a
@@ -560,6 +571,7 @@ class Following {
         s.at = t;
         await _save(source, f, s);
         checked++;
+        checksDone++;
       } catch (e) {
         s.fails++;
         s.err = failReason(e);

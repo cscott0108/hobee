@@ -389,6 +389,12 @@ void main() {
     Following.planRests(list, score, quiet: {for (var i = 100; i < 318; i++) list[i].key});
     expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 70));
 
+    // A run every 30 minutes checks twice as many: 288 others share 150 checks: 116 min.
+    Following.checksPerHour = () => 180;
+    Following.planRests(list, score);
+    expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 116));
+    Following.checksPerHour = () => 90;
+
     Following.planRests(list.take(40).toList(), const {}); // a short list, nothing viewed
     expect(Following.favouriteKeys, isEmpty);
     expect(Following.recheckAfter(busy, now, key: list[5].key), const Duration(hours: 1), reason: 'fits in an hour anyway');

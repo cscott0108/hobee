@@ -95,4 +95,19 @@ void main() {
     final sp = await SharedPreferences.getInstance();
     expect(sp.getInt(BackgroundRefresh.runningKey), t.millisecondsSinceEpoch, reason: 'the other run still owns the mark');
   });
+
+  test('Settings shows the last background run, or why it was skipped', () async {
+    final at = DateTime(2026, 12, 15, 10, 41);
+    SharedPreferences.setMockInitialValues({
+      BackgroundRefresh.lastRunKey: '{"at":${at.millisecondsSinceEpoch},"min":8,"checked":84,"posts":12}',
+    });
+    var sp = await SharedPreferences.getInstance();
+    expect(BackgroundRefresh.lastRunText(sp, now: () => at.add(const Duration(hours: 1))), 'Last run: 10:41 · 8 min · 84 checked · 12 new posts');
+    expect(BackgroundRefresh.lastRunText(sp, now: () => at.add(const Duration(days: 1))), startsWith('Last run: 12/15 10:41'));
+    SharedPreferences.setMockInitialValues({BackgroundRefresh.lastRunKey: '{"at":${at.millisecondsSinceEpoch},"skip":"Wi-Fi not trusted"}'});
+    sp = await SharedPreferences.getInstance();
+    expect(BackgroundRefresh.lastRunText(sp, now: () => at), 'Last run: 10:41 · skipped (Wi-Fi not trusted)');
+    SharedPreferences.setMockInitialValues({});
+    expect(BackgroundRefresh.lastRunText(await SharedPreferences.getInstance()), isNull);
+  });
 }
