@@ -57,20 +57,45 @@ class BackgroundRefresh {
         await cancel(name);
         return;
       }
-      await register(
-        name,
-        {'space': Space.id},
-        Duration(minutes: everyMinutes.value),
-        Constraints(
-          networkType: wifiOnly.value ? NetworkType.unmetered : NetworkType.connected,
-          requiresCharging: chargingOnly.value,
-          requiresBatteryNotLow: true,
-        ),
-      );
+      await register(name, {'space': Space.id}, Duration(minutes: everyMinutes.value), _constraints());
     } catch (e) {
       debugPrint('background refresh schedule failed: $e');
     }
   }
+
+  static Constraints _constraints() => Constraints(
+        networkType: wifiOnly.value ? NetworkType.unmetered : NetworkType.connected,
+        requiresCharging: chargingOnly.value,
+        requiresBatteryNotLow: true,
+      );
+
+  /// Hobees left the screen (Home, another app, a pop-up bubble): start a background run now rather than
+  /// waiting up to an hour for the next periodic one. At most once per [kickEvery]; a run already queued stays.
+  static const kickEvery = Duration(minutes: 15);
+  static DateTime? _kicked;
+  @visibleForTesting
+  static Future<void> Function(String name, Map<String, dynamic> input, Constraints c) runOnce =
+      (name, input, c) => Workmanager().registerOneOffTask(name, task,
+          constraints: c, inputData: input, existingWorkPolicy: ExistingWorkPolicy.keep);
+
+  static Future<void> kick({DateTime Function() now = DateTime.now}) async {
+    if (!enabled.value) return;
+    final t = now();
+    if (_kicked != null && t.difference(_kicked!) < kickEvery) return;
+    _kicked = t;
+    try {
+      await runOnce('${taskFor(Space.id)}.now', {'space': Space.id}, _constraints());
+    } catch (e) {
+      debugPrint('background refresh kick failed: $e');
+    }
+  }
+
+  @visibleForTesting
+  static void debugResetKick() => _kicked = null;
+
+  /// Saved while a background run is fetching, so a second one (the periodic task and a kick at once) stands
+  /// down instead of doubling the archive's load. A killed run's mark runs out after [maxRun] and a minute.
+  static const runningKey = 'bgRunningAt';
 
   /// Stops profile [profile]'s background refresh (the panic profile being turned off).
   static Future<void> stop(int profile) => cancel(taskFor(profile));
@@ -90,18 +115,29 @@ class BackgroundRefresh {
 
   /// One background pass: continue (or start) the active profile's refresh round for up to [maxRun].
   static Future<bool> run({DateTime Function() now = DateTime.now}) async {
-    await FollowStore.load();
-    final pid = FollowStore.active.value;
-    if (pid == null) return true;
-    final src = followingKey(pid);
-    final end = now().add(maxRun);
-    var first = true;
-    while (now().isBefore(end)) {
-      // Hobees is open: its own update carries on, so this run stops (checked between batches).
-      if (await AppActive.openElsewhere(now: now)) break;
-      final n = await Following.fetchMore(src, fromStart: first);
-      first = false;
-      if (n < 0 || !Following.refreshing(src)) break;
+    final sp = await SharedPreferences.getInstance();
+    await sp.reload();
+    final other = sp.getInt(runningKey);
+    if (other != null && now().millisecondsSinceEpoch - other < (maxRun + const Duration(minutes: 1)).inMilliseconds) {
+      return true; // another run is on it
+    }
+    await sp.setInt(runningKey, now().millisecondsSinceEpoch);
+    try {
+      await FollowStore.load();
+      final pid = FollowStore.active.value;
+      if (pid == null) return true;
+      final src = followingKey(pid);
+      final end = now().add(maxRun);
+      var first = true;
+      while (now().isBefore(end)) {
+        // Hobees is open: its own update carries on, so this run stops (checked between batches).
+        if (await AppActive.openElsewhere(now: now)) break;
+        final n = await Following.fetchMore(src, fromStart: first);
+        first = false;
+        if (n < 0 || !Following.refreshing(src)) break;
+      }
+    } finally {
+      await sp.remove(runningKey);
     }
     return true;
   }

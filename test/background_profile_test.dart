@@ -20,6 +20,7 @@ void main() {
   });
   tearDown(() {
     BackgroundRefresh.enabled.value = false;
+    BackgroundRefresh.debugResetKick();
     Space.debugReset();
   });
 
@@ -72,5 +73,26 @@ void main() {
     await StartLock.switchTo(1);
     expect(tempLeftAtRestart, 0);
     expect(note.existsSync(), isTrue, reason: 'the switch note lives elsewhere and survives');
+  });
+
+  test('leaving the screen starts a background run, at most every 15 minutes, only when it is on', () async {
+    final kicks = <String>[];
+    BackgroundRefresh.runOnce = (name, input, c) async => kicks.add('$name ${input['space']}');
+    final t0 = DateTime(2026, 12, 15, 10);
+    await BackgroundRefresh.kick(now: () => t0);
+    expect(kicks, isEmpty, reason: 'background refresh off');
+    BackgroundRefresh.enabled.value = true;
+    await BackgroundRefresh.kick(now: () => t0);
+    await BackgroundRefresh.kick(now: () => t0.add(const Duration(minutes: 5)));
+    await BackgroundRefresh.kick(now: () => t0.add(const Duration(minutes: 16)));
+    expect(kicks, ['hobees.following.refresh.now 0', 'hobees.following.refresh.now 0']);
+  });
+
+  test('a background run stands down while another one is fetching', () async {
+    final t = DateTime(2026, 12, 15, 10);
+    SharedPreferences.setMockInitialValues({BackgroundRefresh.runningKey: t.millisecondsSinceEpoch});
+    expect(await BackgroundRefresh.run(now: () => t.add(const Duration(minutes: 2))), isTrue);
+    final sp = await SharedPreferences.getInstance();
+    expect(sp.getInt(BackgroundRefresh.runningKey), t.millisecondsSinceEpoch, reason: 'the other run still owns the mark');
   });
 }

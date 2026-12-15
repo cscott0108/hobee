@@ -298,7 +298,7 @@ class _FollowsScreenState extends State<FollowsScreen> {
                         const SizedBox(width: 8),
                         _HealthTag(h(x)),
                       ]),
-                      subtitle: Text(channelLine(st, now), key: Key('channel-line-${x.key}'), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(channelLine(st, now, key: x.key), key: Key('channel-line-${x.key}'), maxLines: 2, overflow: TextOverflow.ellipsis),
                       trailing: IconButton(
                         tooltip: 'Remove',
                         icon: const Icon(Icons.close),
@@ -457,9 +457,9 @@ String _ago(int ms, int now) {
 }
 
 /// The status line under a channel: last post, last check, next check, posts saved, failures.
-String channelLine(FollowState? s, int now) {
+String channelLine(FollowState? s, int now, {String? key}) {
   if (s == null || s.at == 0) return 'Not checked yet';
-  final next = Following.nextCheck(s, now);
+  final next = Following.nextCheck(s, now, key: key);
   final left = next?.difference(DateTime.fromMillisecondsSinceEpoch(now));
   final due = left == null
       ? ''

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show pow;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_active.dart';
@@ -64,7 +65,10 @@ class Following {
   /// How long an entry rests after a check, learned from how active it is: by the age of its newest post
   /// (posted today: [freshFor]; this week: 2 h; older: [maxRecheck]), and doubled for every check in a row
   /// that found nothing new (30 min, 1 h, 2 h ...), up to [maxRecheck]. Something new resets the streak.
-  static Duration recheckAfter(FollowState s, int nowMs) {
+  ///
+  /// [key] (a [Follow.key]): unless it's one of your [favourites], the rest is at least [_otherRest], so a whole
+  /// round fits what the archive answers in an hour.
+  static Duration recheckAfter(FollowState s, int nowMs, {String? key}) {
     var base = freshFor;
     final n = s.newest;
     if (n != null) {
@@ -76,8 +80,52 @@ class Following {
     if (d > maxRecheck) d = maxRecheck;
     // Never sooner than the background refresh interval, so opening (or killing and reopening) the app checks a
     // channel no more often than the background task would.
-    final floor = minRest();
+    var floor = minRest();
+    if (key != null && !_favs.contains(key) && _otherRest > floor) floor = _otherRest;
+    if (floor > maxRecheck) floor = maxRecheck;
     return d < floor ? floor : d;
+  }
+
+  /// About how many entries a background run checks in an hour (pace log: ~90, with the archive's "slow down"s).
+  static const checksPerHour = 90;
+  /// The entries you look at most keep the short rest; the others wait longer so every round can finish.
+  static const favourites = 30;
+  static Set<String> _favs = {};
+  static Duration _otherRest = Duration.zero;
+  static Set<String> get favouriteKeys => _favs;
+
+  /// Picks the [favourites] among [follows] by [score] (higher is more viewed; 0 never counts) and the rest the
+  /// others need: they share the hour's checks the favourites leave.
+  @visibleForTesting
+  static void planRests(List<Follow> follows, Map<String, double> score) {
+    final ranked = [for (final f in follows) if ((score[f.key] ?? 0) > 0) f]
+      ..sort((a, b) => score[b.key]!.compareTo(score[a.key]!));
+    _favs = {for (final f in ranked.take(favourites)) f.key};
+    final others = follows.length - _favs.length;
+    _otherRest = others <= 0 ? Duration.zero : Duration(minutes: (others * 60 / (checksPerHour - _favs.length)).ceil());
+  }
+
+  /// How much you look at each entry, from the on-device `interest` table (posts opened or downloaded, time on a
+  /// user's page; fades ~2% a day). Never leaves the phone.
+  static Future<Map<String, double>> viewScores() async {
+    final d = await Db.db;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final out = <String, double>{};
+    for (final r in await d.query('interest', where: "kind IN ('sub','user','author')")) {
+      final kind = r['kind'] as String;
+      final k = '${kind == 'sub' ? 'r' : 'u'}/${(r['key'] as String).toLowerCase()}';
+      final v = (r['score'] as num).toDouble() * pow(0.98, (now - (r['updated'] as int)) / 86400000);
+      out[k] = (out[k] ?? 0) + v;
+    }
+    return out;
+  }
+
+  static Future<void> _planRests(List<Follow> follows) async {
+    try {
+      planRests(follows, await viewScores());
+    } catch (e) {
+      planRests(follows, const {}); // no scores: the same rest for all
+    }
   }
 
   /// Shortest rest for any channel: Settings -> Background refresh -> How often (1 hour when it's off). Test seam.
@@ -99,12 +147,14 @@ class Following {
   /// The saved check state of each entry of [profile], by [Follow.key].
   static Future<Map<String, FollowState>> statesOf(int profile) async {
     final src = followingKey(profile);
-    return {for (final f in await FollowStore.follows(profile)) f.key: await _state(src, f)};
+    final follows = await FollowStore.follows(profile);
+    await _planRests(follows);
+    return {for (final f in follows) f.key: await _state(src, f)};
   }
 
   /// When an entry is next due on its own (opening the feed or the background task), or null if never checked.
-  static DateTime? nextCheck(FollowState s, int nowMs) =>
-      s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(s.at).add(recheckAfter(s, nowMs));
+  static DateTime? nextCheck(FollowState s, int nowMs, {String? key}) =>
+      s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(s.at).add(recheckAfter(s, nowMs, key: key));
 
   static final _force = <String>{};
   static final _logged = <String>{}; // sources whose round end is already in the pace log
@@ -361,13 +411,14 @@ class Following {
     // is due after its learned rest ([recheckAfter]); pull-to-refresh checks all but the ones just checked.
     if (fromStart || !_round.containsKey(source)) {
       final force = _force.remove(source);
+      await _planRests(follows);
       final stale = follows
-          .where((f) => t - states[f]!.at >= (force ? freshFor : recheckAfter(states[f]!, t)).inMilliseconds)
+          .where((f) => t - states[f]!.at >= (force ? freshFor : recheckAfter(states[f]!, t, key: f.key)).inMilliseconds)
           .toList()
         ..sort((a, b) => states[a]!.at.compareTo(states[b]!.at));
       _round[source] = stale;
       _logged.remove(source);
-      PaceLog.marker('round_start', 'due=${stale.length};total=${follows.length};forced=$force').ignore();
+      PaceLog.marker('round_start', 'due=${stale.length};total=${follows.length};forced=$force;favs=${_favs.length};rest_min=${_otherRest.inMinutes}').ignore();
       _checked[source] = (follows.length - stale.length, follows.length, 0);
       _retried[source] = {};
       _filled[source] = {};
@@ -519,6 +570,8 @@ class Following {
   @visibleForTesting
   static void debugReset() {
     _round.clear();
+    _favs = {};
+    _otherRest = Duration.zero;
     _force.clear();
     _slowUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _checked.clear();
@@ -594,7 +647,7 @@ String channelReportCsv(List<Follow> follows, Map<String, FollowState> states, i
     rows.add([
       q(f.label), f.kind == FollowKind.sub ? 'subreddit' : 'user', healthOf(s, nowMs).name,
       _iso(s.newest == null ? null : s.newest! * 1000), _iso(s.at == 0 ? null : s.at),
-      _iso(Following.nextCheck(s, nowMs)?.millisecondsSinceEpoch), s.n, s.fails, q(s.err ?? ''),
+      _iso(Following.nextCheck(s, nowMs, key: f.key)?.millisecondsSinceEpoch), s.n, s.fails, q(s.err ?? ''),
     ].join(','));
   }
   return rows.join('\n');
