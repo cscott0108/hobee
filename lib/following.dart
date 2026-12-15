@@ -29,7 +29,8 @@ int? followingProfile(String source) => isFollowing(source) ? int.tryParse(sourc
 /// Progress line for the status bar, e.g. "Checked 40 of 325 · ~9 min left".
 final followingStatus = ValueNotifier<String?>(null);
 
-/// Following feed chips: 0 all, 1 posts in followed subreddits, 2 posts by followed users.
+/// Following feed chips: 0 all, 1 posts in followed subreddits, 2 posts by followed users, 3 your top 30
+/// ([Following.favouriteKeys]).
 final followingKind = ValueNotifier<int>(0);
 
 class FollowState {
@@ -279,6 +280,51 @@ class Following {
     return posts.length;
   }
 
+  /// A page you follow just read its newest posts from the archive (opened, or refreshed at the top): that counts
+  /// as the channel's check. Posts newer than your Following list had are added to it, and with something new the
+  /// channel goes back to its normal rest (set by its newest post); with nothing new only the last-check time
+  /// moves, without lengthening its rest. Returns posts added.
+  static Future<int> pageChecked(String source, {DateTime? now}) async {
+    String? author, sub;
+    if (isDeep(source)) {
+      (author, sub) = deepParts(source);
+    } else if (isSubSearch(source)) {
+      final p = subParts(source);
+      if (p.q.trim().isNotEmpty) return 0;
+      sub = p.sub;
+      author = p.author.isEmpty ? null : p.author;
+    } else {
+      return 0;
+    }
+    if ((author == null) == (sub == null) || (author ?? sub)!.isEmpty) return 0; // a user inside a subreddit: not one channel
+    final f = author != null ? Follow(FollowKind.user, author) : Follow(FollowKind.sub, sub!);
+    final pid = FollowStore.active.value;
+    if (pid == null || !(await FollowStore.follows(pid)).contains(f)) return 0;
+    final src = followingKey(pid);
+    final s = await _state(src, f);
+    if (s.at == 0 || s.newest == null) return 0; // never checked: its first check fills it the usual way
+    final fresh = (await Db.loadPage(source, limit: pageSize)).where((p) => p.created > s.newest!).toList();
+    if (fresh.isNotEmpty) {
+      await Db.savePosts(src, fresh);
+      s.newest = fresh.map((p) => p.created).reduce((a, b) => a > b ? a : b);
+      s.n += fresh.length;
+      s.quiet = 0;
+      version.value++;
+    }
+    s.at = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    s.fails = 0;
+    s.err = null;
+    await _save(src, f, s);
+    // A running round doesn't check it again.
+    final q = _round[src];
+    if (q != null && q.any((x) => x.key == f.key)) {
+      q.removeWhere((x) => x.key == f.key);
+      final c = _checked[src];
+      if (c != null) _checked[src] = (c.$1 + 1, c.$2, c.$3);
+    }
+    return fresh.length;
+  }
+
   /// The channel the refresher is checking right now ([Follow.key]), or null.
   static final checking = ValueNotifier<String?>(null);
 
@@ -340,6 +386,8 @@ class Following {
       {for (final f in fs) if (f.kind == FollowKind.sub) f.name.toLowerCase()},
       {for (final f in fs) if (f.kind == FollowKind.user) f.name.toLowerCase()},
     );
+    final src = followingKey(pid);
+    await _planRests(fs, {for (final f in fs) f.key: await _state(src, f)}, DateTime.now().millisecondsSinceEpoch);
   }
 
   /// Applies the Following chips: posts made in a followed subreddit, or by a followed user.
@@ -347,6 +395,11 @@ class Following {
     final k = followingKind.value;
     final sets = _sets[followingProfile(source) ?? -1];
     if (k == 0 || sets == null) return posts;
+    if (k == 3) {
+      return posts
+          .where((p) => _favs.contains('r/${p.subreddit.toLowerCase()}') || _favs.contains('u/${p.author.toLowerCase()}'))
+          .toList();
+    }
     final (subs, users) = sets;
     return k == 1
         ? posts.where((p) => subs.contains(p.subreddit.toLowerCase())).toList()

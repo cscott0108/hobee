@@ -3,6 +3,7 @@ import 'package:hobee/background.dart';
 import 'package:hobee/db.dart';
 import 'package:hobee/following.dart';
 import 'package:hobee/follows.dart';
+import 'package:hobee/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -256,6 +257,45 @@ void main() {
     expect(await BackgroundRefresh.run(), isTrue);
     expect(followingStatus.value, startsWith('All 4 checked'));
     expect(await posts(), greaterThan(0));
+  });
+
+  test('opening a followed page counts as its check: new posts join the list, nothing new keeps the rest', () async {
+    await FollowStore.setActive(pid);
+    for (var i = 0; i < 20 && (i == 0 || Following.refreshing(src)); i++) {
+      await Following.fetchMore(src, fromStart: i == 0, now: t0);
+    }
+    var s = (await Following.statesOf(pid))['u/ddd']!;
+    expect(s.newest, 99);
+    // The page read its newest posts: one newer than the list had.
+    final page = await fake.page(Follow(FollowKind.user, 'ddd'));
+    final newer = Map<String, dynamic>.from(page.first)..['id'] = 'ddd_120'..['created_utc'] = 120;
+    await Db.savePosts('deep:ddd', [for (final d in [newer, ...page]) Post.fromJson(d)!]);
+    final t1 = t0.add(const Duration(hours: 3));
+    expect(await Following.pageChecked('deep:ddd', now: t1), 1);
+    s = (await Following.statesOf(pid))['u/ddd']!;
+    expect((s.newest, s.quiet, s.at), (120, 0, t1.millisecondsSinceEpoch));
+    expect((await Db.load(src)).any((p) => p.id == 'ddd_120'), isTrue);
+
+    // Opened again with nothing new: only the last-check time moves.
+    final t2 = t1.add(const Duration(hours: 1));
+    expect(await Following.pageChecked('deep:ddd', now: t2), 0);
+    s = (await Following.statesOf(pid))['u/ddd']!;
+    expect((s.newest, s.quiet, s.at), (120, 0, t2.millisecondsSinceEpoch));
+    expect(await Following.pageChecked('deep:someoneelse', now: t2), 0, reason: 'not followed');
+  });
+
+  test('the Top 30 chip shows posts from your most-viewed channels only', () async {
+    await Following.loadSets(pid);
+    final all = [
+      for (final f in [Follow(FollowKind.sub, 'aa'), Follow(FollowKind.sub, 'bb'), Follow(FollowKind.user, 'ddd')])
+        for (final d in await fake.page(f)) Post.fromJson(d)!
+    ];
+    Following.planRests(await FollowStore.follows(pid), {'r/aa': 5, 'u/ddd': 1});
+    followingKind.value = 3;
+    final shown = Following.applyKind(all, src);
+    expect(shown.map((p) => p.subreddit == 'aa' || p.author == 'ddd').every((x) => x), isTrue);
+    expect(shown.length, all.where((p) => p.subreddit != 'bb').length);
+    followingKind.value = 0;
   });
 
   test('rest between checks is learned from how active an entry is', () {

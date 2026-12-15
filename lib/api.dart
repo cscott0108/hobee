@@ -49,8 +49,19 @@ class Api {
   static Future<int> fetchMore(String source, {bool fromStart = false}) async {
     if (NetGuard.paused) throw const NetPausedException();
     // A user or subreddit page you opened goes first: the Following round waits while it loads.
-    if (isSubSearch(source)) return PageLoad.run(() => SubSearch.fetchMore(source, fromStart: fromStart));
-    if (isDeep(source)) return PageLoad.run(() => Archive.fetchMore(source, fromStart: fromStart));
+    if (isSubSearch(source) || isDeep(source)) {
+      // The newest posts are read on a refresh or the first page: that counts as the channel's Following check.
+      final newest = fromStart || await Db.count(source) == 0;
+      final n = await PageLoad.run(() => isDeep(source)
+          ? Archive.fetchMore(source, fromStart: fromStart)
+          : SubSearch.fetchMore(source, fromStart: fromStart));
+      if (newest && n >= 0) {
+        try {
+          await Following.pageChecked(source);
+        } catch (_) {}
+      }
+      return n;
+    }
     if (isFollowing(source)) {
       // Refresh rounds run in FollowingRefresher (not tied to the grid's timeout); the grid reloads on
       // Following.version. Scrolling pages back only while no round is running.
