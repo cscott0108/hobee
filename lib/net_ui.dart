@@ -144,7 +144,7 @@ class NetworkSettingsScreen extends StatelessWidget {
         appBar: AppBar(title: const Text('Wi-Fi safety')),
         body: ListenableBuilder(
           listenable: Listenable.merge(
-              [NetGuard.enabled, NetGuard.untrusted, NetGuard.mobileData, NetGuard.vpnSafe, NetGuard.trusted, NetGuard.current, NetGuard.decision]),
+              [NetGuard.enabled, NetGuard.untrusted, NetGuard.mobileData, NetGuard.vpnSafe, NetGuard.trusted, NetGuard.mobileNets, NetGuard.current, NetGuard.decision]),
           builder: (context, _) {
             final i = NetGuard.current.value;
             final trustedNow = i != null && NetGuard.trusted.value.any((t) => t.matches(i));
@@ -193,6 +193,19 @@ class NetworkSettingsScreen extends StatelessWidget {
                   subtitle: Text('${t.name} · router ${t.bssid}'),
                   onTap: () => _rename(context, t),
                   trailing: IconButton(tooltip: 'Forget', icon: const Icon(Icons.delete_outline), onPressed: () => NetGuard.forget(t)),
+                ),
+              const Divider(),
+              const ListTile(dense: true, title: Text('Wi-Fi that uses mobile data')),
+              if (NetGuard.mobileNets.value.isEmpty)
+                const ListTile(dense: true, subtitle: Text('None. Tap "Use mobile data" on the banner and Hobees remembers that Wi-Fi.')),
+              for (final n in NetGuard.mobileNets.value)
+                ListTile(
+                  key: Key('net-mobile-net-$n'),
+                  leading: const Icon(Icons.signal_cellular_alt),
+                  title: Text(n),
+                  subtitle: const Text('Hobees goes over mobile data here without asking'),
+                  trailing: IconButton(
+                      tooltip: 'Remove (ask again here)', icon: const Icon(Icons.delete_outline), onPressed: () => NetGuard.forgetMobile(n)),
                 ),
               const Divider(),
               ListTile(

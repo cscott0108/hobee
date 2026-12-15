@@ -85,139 +85,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
       backgroundColor: Colors.transparent,
       appBar: AppBar(flexibleSpace: const GlassBar(), title: const Text('Settings')),
       body: ListView(padding: bodyPadding(context, h: 0, v: 0), children: [
+        const _Head('Updates', Icons.system_update),
         const UpdateSettings(),
-        const Divider(),
-        ListTile(
-          leading: const Icon(Icons.key),
-          title: const Text('Reddit client ID'),
-          subtitle: Text(a.clientId ?? 'Not set. Tap to paste'),
-          onTap: () async {
-            final id = await askClientId(context);
-            if (id != null) await a.setClientId(id);
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.person),
-          title: Text(a.loggedIn ? 'Logged in as u/${a.username ?? '…'}' : 'Not logged in'),
-          trailing: a.loggedIn
-              ? TextButton(onPressed: () => a.logout(), child: const Text('Log out'))
-              : FilledButton(onPressed: () => startLogin(context), child: const Text('Log in')),
-        ),
-        if (a.lastError != null) ListTile(title: Text(a.lastError!, style: const TextStyle(color: accent))),
-        if (!a.loggedIn) const RedditSessionSettings(),
-        const Divider(),
+        const _Head('Privacy and security', Icons.shield_outlined),
+        const AppLockSettings(),
+        const NetworkSettingsTile(),
         ValueListenableBuilder(
-          valueListenable: themeMode,
-          builder: (_, m, _) => ListTile(
-            leading: const Icon(Icons.dark_mode),
-            title: const Text('Theme'),
-            trailing: SegmentedButton<ThemeMode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: ThemeMode.system, label: Text('Auto')),
-                ButtonSegment(value: ThemeMode.light, label: Text('Light')),
-                ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
-              ],
-              selected: {m},
-              onSelectionChanged: (s) async {
-                themeMode.value = s.first;
-                (await SharedPreferences.getInstance()).setInt('theme', s.first.index);
-              },
-            ),
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.network_check),
-          title: const Text('Test archives'),
-          subtitle: const Text('Ping PullPush and Arctic Shift and show the HTTP result'),
-          onTap: () async {
-            showDialog(context: context, builder: (ctx) => AlertDialog(
-              title: const Text('Archive test'),
-              content: FutureBuilder<List<String>>(
-                future: Archive.test(),
-                builder: (_, f) => f.hasData
-                    ? SingleChildScrollView(child: SelectableText(f.data!.join('\n\n'), style: const TextStyle(fontSize: 12, fontFamily: 'monospace')))
-                    : const SizedBox(height: 64, child: Center(child: CircularProgressIndicator())),
+          valueListenable: HideGestures.sensors,
+          builder: (_, sensors, _) => Column(mainAxisSize: MainAxisSize.min, children: [
+            if (sensors['accelerometer'] ?? true)
+              ValueListenableBuilder(
+                valueListenable: HideGestures.flip,
+                builder: (_, on, _) => SwitchListTile(
+                  key: const Key('hide-flip'),
+                  secondary: const Icon(Icons.screen_rotation_alt_outlined),
+                  title: const Text('Flip face down to hide'),
+                  subtitle: const Text('Laying the phone face down sends Hobees to the background, locked if the app lock is on.'),
+                  value: on,
+                  onChanged: (v) => HideGestures.flip.value = v,
+                ),
               ),
-              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
-            ));
-          },
+            if ((sensors['accelerometer'] ?? true))
+              _HideDelay(key: const Key('hide-flip-delay'), on: HideGestures.flip, tenths: HideGestures.flipTenths, what: 'Face down for'),
+            if (sensors['light'] ?? true)
+              ValueListenableBuilder(
+                valueListenable: HideGestures.dark,
+                builder: (_, on, _) => SwitchListTile(
+                  key: const Key('hide-dark'),
+                  secondary: const Icon(Icons.dark_mode_outlined),
+                  title: const Text('Hide when covered and dark'),
+                  subtitle: Text((sensors['proximity'] ?? true)
+                      ? 'In a pocket or under your hand (dark and something close to the screen), not just a dim room.'
+                      : 'When the light sensor reads almost no light.'),
+                  value: on,
+                  onChanged: (v) => HideGestures.dark.value = v,
+                ),
+              ),
+            if ((sensors['light'] ?? true))
+              _HideDelay(key: const Key('hide-dark-delay'), on: HideGestures.dark, tenths: HideGestures.darkTenths, what: 'Covered and dark for'),
+          ]),
         ),
-        const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Text('Deep profile archives (drag to reorder)', style: TextStyle(fontWeight: FontWeight.w600))),
-        ValueListenableBuilder(
-          valueListenable: ArchiveConfig.order,
-          builder: (_, order, _) => ValueListenableBuilder(
-            valueListenable: ArchiveConfig.enabled,
-            builder: (_, en, _) => ReorderableListView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              buildDefaultDragHandles: false,
-              onReorderItem: (a, b) {
-                final l = [...order];
-                l.insert(b, l.removeAt(a));
-                ArchiveConfig.order.value = l;
-                ArchiveConfig.save();
-              },
-              children: [
-                for (var i = 0; i < order.length; i++)
-                  SwitchListTile(
-                    key: ValueKey(order[i]),
-                    secondary: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
-                    title: Text(archiveLabels[order[i]]!),
-                    subtitle: Text(order[i] == ArchiveProvider.pullpush ? 'api.pullpush.io (needs a paid key now)' : 'arctic-shift.photon-reddit.com'),
-                    value: en.contains(order[i]),
-                    onChanged: (v) {
-                      final s = {...en};
-                      v ? s.add(order[i]) : s.remove(order[i]);
-                      ArchiveConfig.enabled.value = s;
-                      ArchiveConfig.save();
-                    },
-                  ),
-              ],
-            ),
-          ),
-        ),
-        ValueListenableBuilder(
-          valueListenable: ArchiveConfig.pullpushKey,
-          builder: (_, k, _) => ListTile(
-            leading: const Icon(Icons.key_outlined),
-            title: const Text('PullPush API key (optional)'),
-            subtitle: Text(k.isEmpty ? 'Not set. PullPush blocks free API traffic; add a paid key here.' : 'Set (sent only to api.pullpush.io)'),
-            onTap: () async {
-              final c = TextEditingController(text: k);
-              final v = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-                title: const Text('PullPush API key'),
-                content: TextField(controller: c, obscureText: true, decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Key (leave empty to remove)')),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-                  FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
-                ],
-              ));
-              if (v != null) await ArchiveConfig.setPullpushKey(v);
-            },
-          ),
-        ),
-        const Divider(),
+        const _Head('Following and background refresh', Icons.sync),
         ListTile(
-          leading: const Icon(Icons.healing_outlined),
-          title: const Text('Safe mode: reset search state'),
-          subtitle: const Text('Clears saved searches, filters and dates if something keeps breaking. Posts, history and settings stay.'),
-          onTap: () async {
-            await resetSearchState();
-            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Search state reset')));
-          },
-        ),
-        ValueListenableBuilder(
-          valueListenable: Viewed.names,
-          builder: (_, v, _) => ListTile(
-            leading: const Icon(Icons.visibility_off_outlined),
-            title: const Text('Clear viewed users'),
-            subtitle: Text(v.isEmpty ? 'No viewed users. Profiles opened from subreddit results get hidden there.' : '${v.length} hidden from subreddit results'),
-            onTap: v.isEmpty ? null : () {
-              Viewed.clear();
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Viewed users cleared')));
-            },
-          ),
+          leading: const Icon(Icons.playlist_add_check),
+          title: const Text('Following lists'),
+          subtitle: const Text('Import subreddits and users into profiles, to browse them without logging in.'),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FollowsScreen())),
         ),
         ValueListenableBuilder(
           valueListenable: BackgroundRefresh.enabled,
@@ -264,6 +177,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
+              FutureBuilder(
+                future: SharedPreferences.getInstance().then((sp) async {
+                  await sp.reload(); // the background task saves it from its own engine
+                  return BackgroundRefresh.lastRunText(sp);
+                }),
+                builder: (_, s) => ListTile(
+                  key: const Key('bg-last-run'),
+                  contentPadding: const EdgeInsets.only(left: 72, right: 16),
+                  dense: true,
+                  subtitle: Text(s.data ?? 'No background run yet'),
+                ),
+              ),
             ],
           ]),
         ),
@@ -279,116 +204,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const PaceLogTile(),
-        ListTile(
-          leading: const Icon(Icons.playlist_add_check),
-          title: const Text('Following lists'),
-          subtitle: const Text('Import subreddits and users into profiles, to browse them without logging in.'),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FollowsScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.bug_report_outlined),
-          title: const Text('Crash log'),
-          subtitle: const Text('Errors saved on this phone. View or copy to share.'),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CrashLogScreen())),
-        ),
+        const _Head('Viewing', Icons.photo_outlined),
         ValueListenableBuilder(
-          valueListenable: VideoPrefs.startMuted,
-          builder: (_, on, _) => SwitchListTile(
-            title: const Text('Start videos muted'),
-            subtitle: const Text('Off: videos play with sound. The mute button in the player remembers your pick.'),
-            value: on,
-            onChanged: (v) => VideoPrefs.startMuted.value = v,
-          ),
-        ),
-        ValueListenableBuilder(
-          valueListenable: VideoPrefs.startPaused,
-          builder: (_, on, _) => SwitchListTile(
-            key: const Key('video-start-paused'),
-            title: const Text('Start videos paused'),
-            subtitle: const Text('Swiping to a video shows its first frame; tap play to start it.'),
-            value: on,
-            onChanged: (v) => VideoPrefs.startPaused.value = v,
-          ),
-        ),
-        ValueListenableBuilder(
-          valueListenable: VideoPrefs.mixAudio,
-          builder: (_, on, _) => SwitchListTile(
-            key: const Key('video-mix-audio'),
-            title: const Text("Don't pause other audio"),
-            subtitle: const Text('Music or podcasts keep playing while a video plays over them. Muted videos never pause them.'),
-            value: on,
-            onChanged: (v) => VideoPrefs.mixAudio.value = v,
-          ),
-        ),
-        const AppLockSettings(),
-        ValueListenableBuilder(
-          valueListenable: HideGestures.sensors,
-          builder: (_, sensors, _) => Column(mainAxisSize: MainAxisSize.min, children: [
-            if (sensors['accelerometer'] ?? true)
-              ValueListenableBuilder(
-                valueListenable: HideGestures.flip,
-                builder: (_, on, _) => SwitchListTile(
-                  key: const Key('hide-flip'),
-                  secondary: const Icon(Icons.screen_rotation_alt_outlined),
-                  title: const Text('Flip face down to hide'),
-                  subtitle: const Text('Laying the phone face down sends Hobees to the background, locked if the app lock is on.'),
-                  value: on,
-                  onChanged: (v) => HideGestures.flip.value = v,
-                ),
-              ),
-            if ((sensors['accelerometer'] ?? true))
-              _HideDelay(key: const Key('hide-flip-delay'), on: HideGestures.flip, tenths: HideGestures.flipTenths, what: 'Face down for'),
-            if (sensors['light'] ?? true)
-              ValueListenableBuilder(
-                valueListenable: HideGestures.dark,
-                builder: (_, on, _) => SwitchListTile(
-                  key: const Key('hide-dark'),
-                  secondary: const Icon(Icons.dark_mode_outlined),
-                  title: const Text('Hide when covered and dark'),
-                  subtitle: Text((sensors['proximity'] ?? true)
-                      ? 'In a pocket or under your hand (dark and something close to the screen), not just a dim room.'
-                      : 'When the light sensor reads almost no light.'),
-                  value: on,
-                  onChanged: (v) => HideGestures.dark.value = v,
-                ),
-              ),
-            if ((sensors['light'] ?? true))
-              _HideDelay(key: const Key('hide-dark-delay'), on: HideGestures.dark, tenths: HideGestures.darkTenths, what: 'Covered and dark for'),
-          ]),
-        ),
-        const NetworkSettingsTile(),
-        ValueListenableBuilder(
-          valueListenable: ScreenAwake.mode,
-          builder: (_, m, _) => Column(children: [
-            ListTile(
-              key: const Key('awake-mode'),
-              title: const Text('Keep screen on'),
-              subtitle: const Text('Playing videos always keep it on. While viewing: also pictures in the viewer. Everywhere: whenever Hobees is open.'),
-              trailing: DropdownButton<AwakeMode>(
-                value: m,
-                items: const [
-                  DropdownMenuItem(value: AwakeMode.off, child: Text('Off')),
-                  DropdownMenuItem(value: AwakeMode.viewer, child: Text('While viewing')),
-                  DropdownMenuItem(value: AwakeMode.everywhere, child: Text('Everywhere')),
-                ],
-                onChanged: (v) => ScreenAwake.mode.value = v ?? AwakeMode.off,
-              ),
+          valueListenable: themeMode,
+          builder: (_, m, _) => ListTile(
+            leading: const Icon(Icons.dark_mode),
+            title: const Text('Theme'),
+            trailing: SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: ThemeMode.system, label: Text('Auto')),
+                ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+              ],
+              selected: {m},
+              onSelectionChanged: (s) async {
+                themeMode.value = s.first;
+                (await SharedPreferences.getInstance()).setInt('theme', s.first.index);
+              },
             ),
-            if (m != AwakeMode.off)
-              ValueListenableBuilder(
-                valueListenable: ScreenAwake.idleMinutes,
-                builder: (_, n, _) => ListTile(
-                  contentPadding: const EdgeInsets.only(left: 32, right: 16),
-                  dense: true,
-                  title: const Text('Let it turn off after no touch for'),
-                  trailing: DropdownButton<int>(
-                    value: n,
-                    items: [for (final c in ScreenAwake.idleChoices) DropdownMenuItem(value: c, child: Text(c == 0 ? 'No limit' : '$c min'))],
-                    onChanged: (v) => ScreenAwake.idleMinutes.value = v ?? 0,
-                  ),
-                ),
-              ),
-          ]),
+          ),
         ),
         ValueListenableBuilder(
           valueListenable: originalShapeGrid,
@@ -426,6 +261,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (v) => cleanJpegs.value = v,
           ),
         ),
+        ValueListenableBuilder(
+          valueListenable: ScreenAwake.mode,
+          builder: (_, m, _) => Column(children: [
+            ListTile(
+              key: const Key('awake-mode'),
+              title: const Text('Keep screen on'),
+              subtitle: const Text('Playing videos always keep it on. While viewing: also pictures in the viewer. Everywhere: whenever Hobees is open.'),
+              trailing: DropdownButton<AwakeMode>(
+                value: m,
+                items: const [
+                  DropdownMenuItem(value: AwakeMode.off, child: Text('Off')),
+                  DropdownMenuItem(value: AwakeMode.viewer, child: Text('While viewing')),
+                  DropdownMenuItem(value: AwakeMode.everywhere, child: Text('Everywhere')),
+                ],
+                onChanged: (v) => ScreenAwake.mode.value = v ?? AwakeMode.off,
+              ),
+            ),
+            if (m != AwakeMode.off)
+              ValueListenableBuilder(
+                valueListenable: ScreenAwake.idleMinutes,
+                builder: (_, n, _) => ListTile(
+                  contentPadding: const EdgeInsets.only(left: 32, right: 16),
+                  dense: true,
+                  title: const Text('Let it turn off after no touch for'),
+                  trailing: DropdownButton<int>(
+                    value: n,
+                    items: [for (final c in ScreenAwake.idleChoices) DropdownMenuItem(value: c, child: Text(c == 0 ? 'No limit' : '$c min'))],
+                    onChanged: (v) => ScreenAwake.idleMinutes.value = v ?? 0,
+                  ),
+                ),
+              ),
+          ]),
+        ),
+        const _Head('Videos', Icons.smart_display_outlined),
+        ValueListenableBuilder(
+          valueListenable: VideoPrefs.startMuted,
+          builder: (_, on, _) => SwitchListTile(
+            title: const Text('Start videos muted'),
+            subtitle: const Text('Off: videos play with sound. The mute button in the player remembers your pick.'),
+            value: on,
+            onChanged: (v) => VideoPrefs.startMuted.value = v,
+          ),
+        ),
+        ValueListenableBuilder(
+          valueListenable: VideoPrefs.startPaused,
+          builder: (_, on, _) => SwitchListTile(
+            key: const Key('video-start-paused'),
+            title: const Text('Start videos paused'),
+            subtitle: const Text('Swiping to a video shows its first frame; tap play to start it.'),
+            value: on,
+            onChanged: (v) => VideoPrefs.startPaused.value = v,
+          ),
+        ),
+        ValueListenableBuilder(
+          valueListenable: VideoPrefs.mixAudio,
+          builder: (_, on, _) => SwitchListTile(
+            key: const Key('video-mix-audio'),
+            title: const Text("Don't pause other audio"),
+            subtitle: const Text('Music or podcasts keep playing while a video plays over them. Muted videos never pause them.'),
+            value: on,
+            onChanged: (v) => VideoPrefs.mixAudio.value = v,
+          ),
+        ),
+        const _Head('Downloads', Icons.download_outlined),
         const SavedGalleryTile(),
         ValueListenableBuilder(
           valueListenable: saveTo,
@@ -463,8 +362,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (v) => cleanDownloads.value = v,
           ),
         ),
-        const Divider(),
-        const ListTile(dense: true, title: Text('Content filters'), subtitle: Text('All off by default, so nothing is hidden.')),
+        const _Head('Content filters', Icons.filter_alt_outlined),
+        const ListTile(dense: true, subtitle: Text('All off by default, so nothing is hidden.')),
         ValueListenableBuilder(
           valueListenable: hideAdult,
           builder: (_, on, _) => SwitchListTile(
@@ -523,7 +422,96 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (v) => hideRemoved.value = v,
           ),
         ),
-        const Divider(),
+        const _Head('Sources and login', Icons.cloud_outlined),
+        ListTile(
+          leading: const Icon(Icons.key),
+          title: const Text('Reddit client ID'),
+          subtitle: Text(a.clientId ?? 'Not set. Tap to paste'),
+          onTap: () async {
+            final id = await askClientId(context);
+            if (id != null) await a.setClientId(id);
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.person),
+          title: Text(a.loggedIn ? 'Logged in as u/${a.username ?? '…'}' : 'Not logged in'),
+          trailing: a.loggedIn
+              ? TextButton(onPressed: () => a.logout(), child: const Text('Log out'))
+              : FilledButton(onPressed: () => startLogin(context), child: const Text('Log in')),
+        ),
+        if (a.lastError != null) ListTile(title: Text(a.lastError!, style: const TextStyle(color: accent))),
+        if (!a.loggedIn) const RedditSessionSettings(),
+        const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Text('Deep profile archives (drag to reorder)', style: TextStyle(fontWeight: FontWeight.w600))),
+        ValueListenableBuilder(
+          valueListenable: ArchiveConfig.order,
+          builder: (_, order, _) => ValueListenableBuilder(
+            valueListenable: ArchiveConfig.enabled,
+            builder: (_, en, _) => ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              onReorderItem: (a, b) {
+                final l = [...order];
+                l.insert(b, l.removeAt(a));
+                ArchiveConfig.order.value = l;
+                ArchiveConfig.save();
+              },
+              children: [
+                for (var i = 0; i < order.length; i++)
+                  SwitchListTile(
+                    key: ValueKey(order[i]),
+                    secondary: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
+                    title: Text(archiveLabels[order[i]]!),
+                    subtitle: Text(order[i] == ArchiveProvider.pullpush ? 'api.pullpush.io (needs a paid key now)' : 'arctic-shift.photon-reddit.com'),
+                    value: en.contains(order[i]),
+                    onChanged: (v) {
+                      final s = {...en};
+                      v ? s.add(order[i]) : s.remove(order[i]);
+                      ArchiveConfig.enabled.value = s;
+                      ArchiveConfig.save();
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+        ValueListenableBuilder(
+          valueListenable: ArchiveConfig.pullpushKey,
+          builder: (_, k, _) => ListTile(
+            leading: const Icon(Icons.key_outlined),
+            title: const Text('PullPush API key (optional)'),
+            subtitle: Text(k.isEmpty ? 'Not set. PullPush blocks free API traffic; add a paid key here.' : 'Set (sent only to api.pullpush.io)'),
+            onTap: () async {
+              final c = TextEditingController(text: k);
+              final v = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+                title: const Text('PullPush API key'),
+                content: TextField(controller: c, obscureText: true, decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Key (leave empty to remove)')),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                  FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
+                ],
+              ));
+              if (v != null) await ArchiveConfig.setPullpushKey(v);
+            },
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.network_check),
+          title: const Text('Test archives'),
+          subtitle: const Text('Ping PullPush and Arctic Shift and show the HTTP result'),
+          onTap: () async {
+            showDialog(context: context, builder: (ctx) => AlertDialog(
+              title: const Text('Archive test'),
+              content: FutureBuilder<List<String>>(
+                future: Archive.test(),
+                builder: (_, f) => f.hasData
+                    ? SingleChildScrollView(child: SelectableText(f.data!.join('\n\n'), style: const TextStyle(fontSize: 12, fontFamily: 'monospace')))
+                    : const SizedBox(height: 64, child: Center(child: CircularProgressIndicator())),
+              ),
+              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+            ));
+          },
+        ),
         const ListTile(dense: true, title: Text('No-login public sources (Deep Search)'),
             subtitle: Text('Used when logged out, with the archives: Reddit JSON → Reddit RSS → Redlib. Skipped for 20 minutes when Reddit blocks them. Merged by post id.')),
         ValueListenableBuilder(
@@ -571,7 +559,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
         ),
-        const Divider(),
+        const _Head('Troubleshooting', Icons.build_outlined),
+        ListTile(
+          leading: const Icon(Icons.bug_report_outlined),
+          title: const Text('Crash log'),
+          subtitle: const Text('Errors saved on this phone. View or copy to share.'),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CrashLogScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.healing_outlined),
+          title: const Text('Safe mode: reset search state'),
+          subtitle: const Text('Clears saved searches, filters and dates if something keeps breaking. Posts, history and settings stay.'),
+          onTap: () async {
+            await resetSearchState();
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Search state reset')));
+          },
+        ),
+        ValueListenableBuilder(
+          valueListenable: Viewed.names,
+          builder: (_, v, _) => ListTile(
+            leading: const Icon(Icons.visibility_off_outlined),
+            title: const Text('Clear viewed users'),
+            subtitle: Text(v.isEmpty ? 'No viewed users. Profiles opened from subreddit results get hidden there.' : '${v.length} hidden from subreddit results'),
+            onTap: v.isEmpty ? null : () {
+              Viewed.clear();
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Viewed users cleared')));
+            },
+          ),
+        ),
         ListTile(
           leading: const Icon(Icons.delete_outline),
           title: const Text('Clear cached posts'),
@@ -580,11 +595,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cache cleared')));
           },
         ),
+        const Divider(),
         const ListTile(
           leading: Icon(Icons.info_outline),
           title: Text('Hobee $appVersion'),
           subtitle: Text('No ads, no analytics, no tracking. Downloads go to Pictures and Movies.'),
         ),
+      ]),
+    );
+  }
+}
+
+/// A section title in Settings.
+class _Head extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  const _Head(this.title, this.icon);
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
+      child: Row(children: [
+        Icon(icon, size: 18, color: c),
+        const SizedBox(width: 10),
+        Text(title, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: c, fontWeight: FontWeight.w600)),
       ]),
     );
   }

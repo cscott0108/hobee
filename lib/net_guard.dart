@@ -61,6 +61,10 @@ class NetGuard {
   /// Mobile data allowed (directly, and as the way round an untrusted Wi-Fi).
   static final mobileData = ValueNotifier<bool>(true);
   static final trusted = ValueNotifier<List<TrustedNet>>(const []);
+  /// Wi-Fi names you chose "Use mobile data" for: Hobees goes over mobile data there without asking again,
+  /// until you trust or remove the network. Matched by name, as a work network has many routers (a look-alike
+  /// only ever gets the safer choice).
+  static final mobileNets = ValueNotifier<List<String>>(const []);
   /// A connected VPN (e.g. NordVPN, later SecuRDP) counts as safe on any network. On by default.
   static final vpnSafe = ValueNotifier<bool>(true);
 
@@ -88,6 +92,7 @@ class NetGuard {
     bool vpnOk = true,
     NetInfo? once,
     NetInfo? mobileOnce,
+    List<String> mobileNames = const [],
     bool hiddenOnTrusted = false,
   }) {
     if (!on || net == null) return NetDecision.allow;
@@ -99,6 +104,7 @@ class NetGuard {
         if (hiddenOnTrusted && net.ssid == null) return NetDecision.allow;
         if (once != null && once.same(net)) return NetDecision.allow;
         if (mobileOnce != null && mobileOnce.same(net)) return mobileOk ? NetDecision.mobileData : NetDecision.pause;
+        if (net.ssid != null && mobileNames.contains(net.ssid)) return mobileOk ? NetDecision.mobileData : NetDecision.pause;
         return switch (onUntrusted) {
           UntrustedWifi.allow => NetDecision.allow,
           UntrustedWifi.mobileData => mobileOk ? NetDecision.mobileData : NetDecision.pause,
@@ -153,6 +159,8 @@ class NetGuard {
     } catch (_) {
       trusted.value = const [];
     }
+    mobileNets.value = sp.getStringList('netMobileNets') ?? const [];
+    mobileNets.addListener(() => sp.setStringList('netMobileNets', mobileNets.value));
     enabled.addListener(() => sp.setBool('netSafety', enabled.value));
     untrusted.addListener(() => sp.setString('netUntrusted', untrusted.value.name));
     mobileData.addListener(() => sp.setBool('netMobileData', mobileData.value));
@@ -180,7 +188,7 @@ class NetGuard {
   static void _wire() {
     if (_wired) return;
     _wired = true;
-    for (final n in [enabled, untrusted, mobileData, trusted, vpnSafe]) {
+    for (final n in [enabled, untrusted, mobileData, trusted, vpnSafe, mobileNets]) {
       n.addListener(() => unawaited(refresh()));
     }
   }
@@ -252,7 +260,7 @@ class NetGuard {
       debugPrint('net: ${net?.type.name} handle=${net?.handle} vpn=${net?.vpn} mobile=${onMobileData.value}');
     }
     final d = decide(
-        on: enabled.value, net: net, trustedNets: trusted.value, onUntrusted: untrusted.value, mobileOk: mobileData.value, vpnOk: vpnSafe.value, once: _once, mobileOnce: _mobileOnce,
+        on: enabled.value, net: net, trustedNets: trusted.value, onUntrusted: untrusted.value, mobileOk: mobileData.value, vpnOk: vpnSafe.value, once: _once, mobileOnce: _mobileOnce, mobileNames: mobileNets.value,
         hiddenOnTrusted: hidden);
     if (enabled.value && net != null && net.type == NetType.wifi && trusted.value.any((t) => t.matches(net))) {
       if (_sp?.getInt('netTrustedHandle') != (net.handle ?? -1)) await _sp?.setInt('netTrustedHandle', net.handle ?? -1); // for the background refresh (see [backgroundAllowed])
@@ -284,16 +292,23 @@ class NetGuard {
     await refresh();
   }
 
-  /// Banner "Use mobile data": route over mobile data until the phone leaves this Wi-Fi.
+  /// Banner "Use mobile data": route over mobile data on this Wi-Fi, and remember its name so it doesn't ask
+  /// again (only for this connection when Android hides the name).
   static Future<void> mobileOnce() async {
     _mobileOnce = current.value;
+    final name = current.value?.ssid;
+    if (name != null && !mobileNets.value.contains(name)) mobileNets.value = [...mobileNets.value, name];
     await refresh();
   }
+
+  /// Stop using mobile data on this Wi-Fi name (it asks again there).
+  static void forgetMobile(String name) => mobileNets.value = [for (final x in mobileNets.value) if (x != name) x];
 
   /// Trust the Wi-Fi the phone is on (name + this router's id). False if Android hides them.
   static bool trustCurrent({String label = ''}) {
     final i = current.value;
     if (i == null || i.type != NetType.wifi || i.ssid == null || i.bssid == null) return false;
+    if (mobileNets.value.contains(i.ssid)) forgetMobile(i.ssid!); // trusted now: no longer sent over mobile data
     if (trusted.value.any((t) => t.matches(i))) return true;
     trusted.value = [...trusted.value, TrustedNet(i.ssid!, i.bssid!, label: label)];
     return true;
@@ -322,6 +337,7 @@ class NetGuard {
     mobileData.value = true;
     vpnSafe.value = true;
     trusted.value = const [];
+    mobileNets.value = const [];
     current.value = null;
     decision.value = NetDecision.allow;
     onMobileData.value = false;

@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:ui';
+import 'package:flutter/material.dart' show DateUtils;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
@@ -34,13 +36,40 @@ class BackgroundRefresh {
   /// Longest a background run keeps fetching (WorkManager stops workers after about 10 minutes).
   static const maxRun = Duration(minutes: 8);
 
-  static Future<void> load() async {
-    final sp = await SharedPreferences.getInstance();
+  /// The saved settings only (the background task reads them too: they size each entry's rest).
+  static void readPrefs(SharedPreferences sp) {
     enabled.value = sp.getBool('bgRefresh') ?? false;
     wifiOnly.value = sp.getBool('bgWifiOnly') ?? true;
     chargingOnly.value = sp.getBool('bgCharging') ?? false;
     final m = sp.getInt('bgEvery') ?? 60;
     everyMinutes.value = choices.contains(m) ? m : 60;
+  }
+
+  /// The last background run, for Settings: when, how long, entries checked, new posts, or why it didn't run.
+  static const lastRunKey = 'bgLastRun';
+  static Future<void> _noteRun(DateTime at, {int minutes = 0, int checked = 0, int posts = 0, String? skipped}) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(lastRunKey, jsonEncode({'at': at.millisecondsSinceEpoch, 'min': minutes, 'checked': checked, 'posts': posts, 'skip': ?skipped}));
+  }
+
+  /// "Last run: 10:41 · 8 min · 84 checked · 12 new posts", or null before the first run.
+  static String? lastRunText(SharedPreferences sp, {DateTime Function() now = DateTime.now}) {
+    try {
+      final m = jsonDecode(sp.getString(lastRunKey) ?? '') as Map<String, dynamic>;
+      final at = DateTime.fromMillisecondsSinceEpoch(m['at'] as int);
+      final today = DateUtils.isSameDay(at, now());
+      final when = '${today ? '' : '${at.month}/${at.day} '}${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+      final skip = m['skip'] as String?;
+      if (skip != null) return 'Last run: $when · skipped ($skip)';
+      return 'Last run: $when · ${m['min']} min · ${m['checked']} checked · ${m['posts']} new posts';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> load() async {
+    final sp = await SharedPreferences.getInstance();
+    readPrefs(sp);
     for (final (n, k) in [(enabled, 'bgRefresh'), (wifiOnly, 'bgWifiOnly'), (chargingOnly, 'bgCharging')]) {
       n.addListener(() => sp.setBool(k, n.value).then((_) => schedule()));
     }
@@ -121,21 +150,25 @@ class BackgroundRefresh {
     if (other != null && now().millisecondsSinceEpoch - other < (maxRun + const Duration(minutes: 1)).inMilliseconds) {
       return true; // another run is on it
     }
-    await sp.setInt(runningKey, now().millisecondsSinceEpoch);
+    final start = now();
+    await sp.setInt(runningKey, start.millisecondsSinceEpoch);
     try {
       await FollowStore.load();
       final pid = FollowStore.active.value;
       if (pid == null) return true;
       final src = followingKey(pid);
-      final end = now().add(maxRun);
-      var first = true;
+      final end = start.add(maxRun);
+      var first = true, posts = 0;
+      final checks = Following.checksDone;
       while (now().isBefore(end)) {
         // Hobees is open: its own update carries on, so this run stops (checked between batches).
         if (await AppActive.openElsewhere(now: now)) break;
         final n = await Following.fetchMore(src, fromStart: first);
         first = false;
+        if (n > 0) posts += n;
         if (n < 0 || !Following.refreshing(src)) break;
       }
+      await _noteRun(start, minutes: now().difference(start).inMinutes, checked: Following.checksDone - checks, posts: posts);
     } finally {
       await sp.remove(runningKey);
     }
@@ -151,9 +184,15 @@ void backgroundDispatcher() {
     PaceLog.inBackgroundTask = true; // its requests show as 'background' in the archive pace log
     try {
       if (!await BackgroundRefresh.openProfile(input)) return true;
+      final sp = await SharedPreferences.getInstance();
+      BackgroundRefresh.readPrefs(sp); // the chosen interval sizes each entry's rest
+      await Following.loadPrefs(); // "Faster Following updates" applies here too
       // Wi-Fi safety: only on the connection last seen trusted (or mobile data if allowed). Never reads the
       // Wi-Fi name in the background, so no 'location all the time' permission.
-      if (!await NetGuard.backgroundOk()) return true;
+      if (!await NetGuard.backgroundOk()) {
+        await BackgroundRefresh._noteRun(DateTime.now(), skipped: 'Wi-Fi not trusted');
+        return true;
+      }
       return await BackgroundRefresh.run();
     } catch (e) {
       debugPrint('background refresh failed: $e');

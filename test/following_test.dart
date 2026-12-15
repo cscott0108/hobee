@@ -3,6 +3,7 @@ import 'package:hobee/background.dart';
 import 'package:hobee/db.dart';
 import 'package:hobee/following.dart';
 import 'package:hobee/follows.dart';
+import 'package:hobee/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -258,13 +259,56 @@ void main() {
     expect(await posts(), greaterThan(0));
   });
 
+  test('opening a followed page counts as its check: new posts join the list, nothing new keeps the rest', () async {
+    await FollowStore.setActive(pid);
+    for (var i = 0; i < 20 && (i == 0 || Following.refreshing(src)); i++) {
+      await Following.fetchMore(src, fromStart: i == 0, now: t0);
+    }
+    var s = (await Following.statesOf(pid))['u/ddd']!;
+    expect(s.newest, 99);
+    // The page read its newest posts: one newer than the list had.
+    final page = await fake.page(Follow(FollowKind.user, 'ddd'));
+    final newer = Map<String, dynamic>.from(page.first)..['id'] = 'ddd_120'..['created_utc'] = 120;
+    await Db.savePosts('deep:ddd', [for (final d in [newer, ...page]) Post.fromJson(d)!]);
+    final t1 = t0.add(const Duration(hours: 3));
+    expect(await Following.pageChecked('deep:ddd', now: t1), 1);
+    s = (await Following.statesOf(pid))['u/ddd']!;
+    expect((s.newest, s.quiet, s.at), (120, 0, t1.millisecondsSinceEpoch));
+    expect((await Db.load(src)).any((p) => p.id == 'ddd_120'), isTrue);
+
+    // Opened again with nothing new: only the last-check time moves.
+    final t2 = t1.add(const Duration(hours: 1));
+    expect(await Following.pageChecked('deep:ddd', now: t2), 0);
+    s = (await Following.statesOf(pid))['u/ddd']!;
+    expect((s.newest, s.quiet, s.at), (120, 0, t2.millisecondsSinceEpoch));
+    expect(await Following.pageChecked('deep:someoneelse', now: t2), 0, reason: 'not followed');
+  });
+
+  test('the Top 30 chip shows posts from your most-viewed channels only', () async {
+    await Following.loadSets(pid);
+    final all = [
+      for (final f in [Follow(FollowKind.sub, 'aa'), Follow(FollowKind.sub, 'bb'), Follow(FollowKind.user, 'ddd')])
+        for (final d in await fake.page(f)) Post.fromJson(d)!
+    ];
+    Following.planRests(await FollowStore.follows(pid), {'r/aa': 5, 'u/ddd': 1});
+    followingKind.value = 3;
+    final shown = Following.applyKind(all, src);
+    expect(shown.map((p) => p.subreddit == 'aa' || p.author == 'ddd').every((x) => x), isTrue);
+    expect(shown.length, all.where((p) => p.subreddit != 'bb').length);
+    followingKind.value = 0;
+  });
+
   test('rest between checks is learned from how active an entry is', () {
     final now = t0.millisecondsSinceEpoch;
     int ago(Duration d) => (now - d.inMilliseconds) ~/ 1000;
     expect(Following.recheckAfter(FollowState(), now), const Duration(minutes: 30), reason: 'never seen: soon');
     expect(Following.recheckAfter(FollowState(newest: ago(const Duration(hours: 3))), now), const Duration(minutes: 30));
     expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 3))), now), const Duration(hours: 2));
-    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 40))), now), const Duration(hours: 12));
+    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 20))), now), const Duration(hours: 12));
+    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 40))), now), const Duration(days: 1));
+    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 200))), now), const Duration(days: 7));
+    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 400)), quiet: 9), now), const Duration(days: 14),
+        reason: 'a long quiet streak never shortens the age rest');
     // An active entry that keeps coming back empty rests longer each time.
     final busy = ago(const Duration(hours: 1));
     expect(Following.recheckAfter(FollowState(newest: busy, quiet: 1), now), const Duration(hours: 1));
@@ -341,6 +385,16 @@ void main() {
     expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 288));
     expect(Following.recheckAfter(busy, now), const Duration(hours: 1), reason: 'no key: the plain floor');
 
+    // Channels quiet for a month don't count: 70 active others share the 60 checks: 70 min.
+    Following.planRests(list, score, quiet: {for (var i = 100; i < 318; i++) list[i].key});
+    expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 70));
+
+    // A run every 30 minutes checks twice as many: 288 others share 150 checks: 116 min.
+    Following.checksPerHour = () => 180;
+    Following.planRests(list, score);
+    expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 116));
+    Following.checksPerHour = () => 90;
+
     Following.planRests(list.take(40).toList(), const {}); // a short list, nothing viewed
     expect(Following.favouriteKeys, isEmpty);
     expect(Following.recheckAfter(busy, now, key: list[5].key), const Duration(hours: 1), reason: 'fits in an hour anyway');
@@ -354,7 +408,7 @@ void main() {
     Following.minRest = () => const Duration(hours: 1);
     expect(Following.recheckAfter(busy, now), const Duration(hours: 1), reason: 'active: 30 min, raised to the 1 h floor');
     expect(Following.recheckAfter(FollowState(newest: (now - const Duration(days: 40).inMilliseconds) ~/ 1000), now),
-        const Duration(hours: 12), reason: 'quiet channels still rest longer');
+        const Duration(days: 1), reason: 'quiet channels still rest longer');
     Following.minRest = () => const Duration(hours: 4);
     expect(Following.recheckAfter(busy, now), const Duration(hours: 4));
     Following.minRest = () => Duration.zero;

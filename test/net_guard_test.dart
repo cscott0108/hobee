@@ -49,6 +49,31 @@ void main() {
     expect(d(lookAlike, mobileOnce: cafe), NetDecision.pause);
   });
 
+  test('a Wi-Fi name set to mobile data keeps using it, every time, until trusted or removed', () {
+    NetDecision m(NetInfo n, {bool mobile = true}) => NetGuard.decide(
+        on: true, net: n, trustedNets: const [home], onUntrusted: UntrustedWifi.pause, mobileOk: mobile, mobileNames: const ['Cafe Guest']);
+    expect(m(cafe), NetDecision.mobileData);
+    expect(m(const NetInfo(NetType.wifi, ssid: 'Cafe Guest', bssid: '99:99:99:99:99:99', handle: 999)), NetDecision.mobileData,
+        reason: 'another router or a later visit: same name, no asking');
+    expect(m(cafe, mobile: false), NetDecision.pause, reason: 'mobile data off: pause');
+    expect(m(homeWifi), NetDecision.allow, reason: 'other networks unaffected');
+  });
+
+  test('"Use mobile data" remembers the name; trusting or removing it forgets it', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    NetGuard.debugReset();
+    NetGuard.current.value = cafe;
+    NetGuard.mobileOnce().ignore();
+    expect(NetGuard.mobileNets.value, ['Cafe Guest']);
+    NetGuard.mobileOnce().ignore();
+    expect(NetGuard.mobileNets.value, ['Cafe Guest'], reason: 'once only');
+    expect(NetGuard.trustCurrent(), isTrue);
+    expect(NetGuard.mobileNets.value, isEmpty, reason: 'trusted now');
+    NetGuard.mobileNets.value = ['Cafe Guest', 'Work'];
+    NetGuard.forgetMobile('Work');
+    expect(NetGuard.mobileNets.value, ['Cafe Guest']);
+  });
+
   test('mobile data has its own switch; offline is left alone', () {
     expect(d(cell), NetDecision.allow);
     expect(d(cell, mobile: false), NetDecision.pause);

@@ -101,7 +101,7 @@ class FollowingStatusBar extends StatelessWidget {
       );
 }
 
-/// All · From subreddits · From users, under the Following status line.
+/// All · From subreddits · From users · Top 30, under the Following status line.
 class FollowingKindChips extends StatelessWidget {
   const FollowingKindChips({super.key});
   @override
@@ -111,7 +111,7 @@ class FollowingKindChips extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
           child: Row(children: [
-            for (final (i, label, icon) in const [(0, 'All', Icons.all_inclusive), (1, 'From subreddits', Icons.forum_outlined), (2, 'From users', Icons.person_outline)])
+            for (final (i, label, icon) in const [(0, 'All', Icons.all_inclusive), (1, 'From subreddits', Icons.forum_outlined), (2, 'From users', Icons.person_outline), (3, 'Top 30', Icons.star_outline)])
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(

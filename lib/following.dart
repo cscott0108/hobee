@@ -29,7 +29,8 @@ int? followingProfile(String source) => isFollowing(source) ? int.tryParse(sourc
 /// Progress line for the status bar, e.g. "Checked 40 of 325 · ~9 min left".
 final followingStatus = ValueNotifier<String?>(null);
 
-/// Following feed chips: 0 all, 1 posts in followed subreddits, 2 posts by followed users.
+/// Following feed chips: 0 all, 1 posts in followed subreddits, 2 posts by followed users, 3 your top 30
+/// ([Following.favouriteKeys]).
 final followingKind = ValueNotifier<int>(0);
 
 class FollowState {
@@ -63,8 +64,9 @@ class Following {
   static const maxRecheck = Duration(hours: 12);
 
   /// How long an entry rests after a check, learned from how active it is: by the age of its newest post
-  /// (posted today: [freshFor]; this week: 2 h; older: [maxRecheck]), and doubled for every check in a row
-  /// that found nothing new (30 min, 1 h, 2 h ...), up to [maxRecheck]. Something new resets the streak.
+  /// (posted today: [freshFor]; this week: 2 h; this month: [maxRecheck]; then 1 day, and 1 week after six months,
+  /// 2 weeks after a year: see [ageRest]), and doubled for every check in a row that found nothing new (30 min,
+  /// 1 h, 2 h ...), up to [maxRecheck]. Something new resets the streak.
   ///
   /// [key] (a [Follow.key]): unless it's one of your [favourites], the rest is at least [_otherRest], so a whole
   /// round fits what the archive answers in an hour.
@@ -73,11 +75,11 @@ class Following {
     final n = s.newest;
     if (n != null) {
       final age = Duration(milliseconds: nowMs - n * 1000);
-      base = age < const Duration(days: 1) ? freshFor : age < const Duration(days: 7) ? const Duration(hours: 2) : maxRecheck;
+      base = ageRest(age);
     }
-    final streak = freshFor * (1 << s.quiet.clamp(0, 5));
-    var d = streak > base ? streak : base;
-    if (d > maxRecheck) d = maxRecheck;
+    var streak = freshFor * (1 << s.quiet.clamp(0, 5));
+    if (streak > maxRecheck) streak = maxRecheck;
+    final d = streak > base ? streak : base;
     // Never sooner than the background refresh interval, so opening (or killing and reopening) the app checks a
     // channel no more often than the background task would.
     var floor = minRest();
@@ -86,8 +88,30 @@ class Following {
     return d < floor ? floor : d;
   }
 
-  /// About how many entries a background run checks in an hour (pace log: ~90, with the archive's "slow down"s).
-  static const checksPerHour = 90;
+  /// Rest by the age of an entry's newest post: the longer it's been quiet, the rarer the check.
+  static Duration ageRest(Duration age) {
+    if (age < const Duration(days: 1)) return freshFor;
+    if (age < const Duration(days: 7)) return const Duration(hours: 2);
+    if (age < const Duration(days: 30)) return maxRecheck;
+    if (age < const Duration(days: 182)) return const Duration(days: 1);
+    if (age < const Duration(days: 365)) return const Duration(days: 7);
+    return const Duration(days: 14);
+  }
+
+  /// Entries quiet for a month or more (checked daily or rarer): they hardly use the hour's checks.
+  static bool _quietFor(FollowState s, int nowMs) =>
+      s.newest != null && nowMs - s.newest! * 1000 >= const Duration(days: 30).inMilliseconds;
+
+  /// Entries checked so far by this engine (the background run reports how many it did).
+  static int checksDone = 0;
+
+  /// About how many entries one background run checks (8 minutes; pace log: ~90 with the archive's "slow down"s).
+  static const checksPerRun = 90;
+
+  /// Checks an hour: one run every Settings → Background refresh → How often (one an hour when it's off).
+  /// Test seam.
+  static int Function() checksPerHour = () =>
+      (checksPerRun * 60 / (BackgroundRefresh.enabled.value ? BackgroundRefresh.everyMinutes.value : 60)).round();
   /// The entries you look at most keep the short rest; the others wait longer so every round can finish.
   static const favourites = 30;
   static Set<String> _favs = {};
@@ -95,14 +119,18 @@ class Following {
   static Set<String> get favouriteKeys => _favs;
 
   /// Picks the [favourites] among [follows] by [score] (higher is more viewed; 0 never counts) and the rest the
-  /// others need: they share the hour's checks the favourites leave.
+  /// others need: they share the hour's checks the favourites leave. [quiet] entries (a month or more without a
+  /// post) rest a day or longer anyway, so they don't count.
   @visibleForTesting
-  static void planRests(List<Follow> follows, Map<String, double> score) {
+  static void planRests(List<Follow> follows, Map<String, double> score, {Set<String> quiet = const {}}) {
     final ranked = [for (final f in follows) if ((score[f.key] ?? 0) > 0) f]
       ..sort((a, b) => score[b.key]!.compareTo(score[a.key]!));
     _favs = {for (final f in ranked.take(favourites)) f.key};
-    final others = follows.length - _favs.length;
-    _otherRest = others <= 0 ? Duration.zero : Duration(minutes: (others * 60 / (checksPerHour - _favs.length)).ceil());
+    final others = follows.where((f) => !_favs.contains(f.key) && !quiet.contains(f.key)).length;
+    final cap = checksPerHour();
+    // What the favourites leave (at least a third of the hour, for long intervals).
+    final left = cap - _favs.length < cap / 3 ? cap / 3 : (cap - _favs.length).toDouble();
+    _otherRest = others <= 0 ? Duration.zero : Duration(minutes: (others * 60 / left).ceil());
   }
 
   /// How much you look at each entry, from the on-device `interest` table (posts opened or downloaded, time on a
@@ -120,11 +148,12 @@ class Following {
     return out;
   }
 
-  static Future<void> _planRests(List<Follow> follows) async {
+  static Future<void> _planRests(List<Follow> follows, Map<String, FollowState> states, int nowMs) async {
+    final quiet = {for (final f in follows) if (_quietFor(states[f.key] ?? FollowState(), nowMs)) f.key};
     try {
-      planRests(follows, await viewScores());
+      planRests(follows, await viewScores(), quiet: quiet);
     } catch (e) {
-      planRests(follows, const {}); // no scores: the same rest for all
+      planRests(follows, const {}, quiet: quiet); // no scores: the same rest for all
     }
   }
 
@@ -148,8 +177,9 @@ class Following {
   static Future<Map<String, FollowState>> statesOf(int profile) async {
     final src = followingKey(profile);
     final follows = await FollowStore.follows(profile);
-    await _planRests(follows);
-    return {for (final f in follows) f.key: await _state(src, f)};
+    final states = {for (final f in follows) f.key: await _state(src, f)};
+    await _planRests(follows, states, DateTime.now().millisecondsSinceEpoch);
+    return states;
   }
 
   /// When an entry is next due on its own (opening the feed or the background task), or null if never checked.
@@ -261,6 +291,51 @@ class Following {
     return posts.length;
   }
 
+  /// A page you follow just read its newest posts from the archive (opened, or refreshed at the top): that counts
+  /// as the channel's check. Posts newer than your Following list had are added to it, and with something new the
+  /// channel goes back to its normal rest (set by its newest post); with nothing new only the last-check time
+  /// moves, without lengthening its rest. Returns posts added.
+  static Future<int> pageChecked(String source, {DateTime? now}) async {
+    String? author, sub;
+    if (isDeep(source)) {
+      (author, sub) = deepParts(source);
+    } else if (isSubSearch(source)) {
+      final p = subParts(source);
+      if (p.q.trim().isNotEmpty) return 0;
+      sub = p.sub;
+      author = p.author.isEmpty ? null : p.author;
+    } else {
+      return 0;
+    }
+    if ((author == null) == (sub == null) || (author ?? sub)!.isEmpty) return 0; // a user inside a subreddit: not one channel
+    final f = author != null ? Follow(FollowKind.user, author) : Follow(FollowKind.sub, sub!);
+    final pid = FollowStore.active.value;
+    if (pid == null || !(await FollowStore.follows(pid)).contains(f)) return 0;
+    final src = followingKey(pid);
+    final s = await _state(src, f);
+    if (s.at == 0 || s.newest == null) return 0; // never checked: its first check fills it the usual way
+    final fresh = (await Db.loadPage(source, limit: pageSize)).where((p) => p.created > s.newest!).toList();
+    if (fresh.isNotEmpty) {
+      await Db.savePosts(src, fresh);
+      s.newest = fresh.map((p) => p.created).reduce((a, b) => a > b ? a : b);
+      s.n += fresh.length;
+      s.quiet = 0;
+      version.value++;
+    }
+    s.at = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    s.fails = 0;
+    s.err = null;
+    await _save(src, f, s);
+    // A running round doesn't check it again.
+    final q = _round[src];
+    if (q != null && q.any((x) => x.key == f.key)) {
+      q.removeWhere((x) => x.key == f.key);
+      final c = _checked[src];
+      if (c != null) _checked[src] = (c.$1 + 1, c.$2, c.$3);
+    }
+    return fresh.length;
+  }
+
   /// The channel the refresher is checking right now ([Follow.key]), or null.
   static final checking = ValueNotifier<String?>(null);
 
@@ -322,6 +397,8 @@ class Following {
       {for (final f in fs) if (f.kind == FollowKind.sub) f.name.toLowerCase()},
       {for (final f in fs) if (f.kind == FollowKind.user) f.name.toLowerCase()},
     );
+    final src = followingKey(pid);
+    await _planRests(fs, {for (final f in fs) f.key: await _state(src, f)}, DateTime.now().millisecondsSinceEpoch);
   }
 
   /// Applies the Following chips: posts made in a followed subreddit, or by a followed user.
@@ -329,6 +406,11 @@ class Following {
     final k = followingKind.value;
     final sets = _sets[followingProfile(source) ?? -1];
     if (k == 0 || sets == null) return posts;
+    if (k == 3) {
+      return posts
+          .where((p) => _favs.contains('r/${p.subreddit.toLowerCase()}') || _favs.contains('u/${p.author.toLowerCase()}'))
+          .toList();
+    }
     final (subs, users) = sets;
     return k == 1
         ? posts.where((p) => subs.contains(p.subreddit.toLowerCase())).toList()
@@ -411,7 +493,7 @@ class Following {
     // is due after its learned rest ([recheckAfter]); pull-to-refresh checks all but the ones just checked.
     if (fromStart || !_round.containsKey(source)) {
       final force = _force.remove(source);
-      await _planRests(follows);
+      await _planRests(follows, {for (final f in follows) f.key: states[f]!}, t);
       final stale = follows
           .where((f) => t - states[f]!.at >= (force ? freshFor : recheckAfter(states[f]!, t, key: f.key)).inMilliseconds)
           .toList()
@@ -489,6 +571,7 @@ class Following {
         s.at = t;
         await _save(source, f, s);
         checked++;
+        checksDone++;
       } catch (e) {
         s.fails++;
         s.err = failReason(e);
