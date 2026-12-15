@@ -328,6 +328,26 @@ void main() {
     await Following.setTwoAtATime(false);
   });
 
+  test('a long list rests longer so a round fits, except the 30 pages you look at most', () {
+    final now = t0.millisecondsSinceEpoch;
+    final busy = FollowState(newest: (now - const Duration(hours: 1).inMilliseconds) ~/ 1000);
+    Following.minRest = () => const Duration(hours: 1);
+    final list = [for (var i = 0; i < 318; i++) Follow(FollowKind.sub, 'sample_sub_$i')];
+    final score = {for (var i = 0; i < 40; i++) list[i].key: 100.0 - i};
+    Following.planRests(list, score);
+    expect(Following.favouriteKeys, {for (var i = 0; i < 30; i++) list[i].key}, reason: 'the 30 highest scores');
+    expect(Following.recheckAfter(busy, now, key: list[0].key), const Duration(hours: 1), reason: 'favourite: short rest');
+    // 288 others share the 60 checks an hour the favourites leave: 288 min.
+    expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 288));
+    expect(Following.recheckAfter(busy, now), const Duration(hours: 1), reason: 'no key: the plain floor');
+
+    Following.planRests(list.take(40).toList(), const {}); // a short list, nothing viewed
+    expect(Following.favouriteKeys, isEmpty);
+    expect(Following.recheckAfter(busy, now, key: list[5].key), const Duration(hours: 1), reason: 'fits in an hour anyway');
+    Following.minRest = () => Duration.zero;
+    Following.planRests(const [], const {});
+  });
+
   test('no channel is checked sooner than the background refresh interval', () {
     final now = t0.millisecondsSinceEpoch;
     final busy = FollowState(newest: (now - const Duration(hours: 1).inMilliseconds) ~/ 1000);
