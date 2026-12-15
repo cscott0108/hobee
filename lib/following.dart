@@ -63,8 +63,9 @@ class Following {
   static const maxRecheck = Duration(hours: 12);
 
   /// How long an entry rests after a check, learned from how active it is: by the age of its newest post
-  /// (posted today: [freshFor]; this week: 2 h; older: [maxRecheck]), and doubled for every check in a row
-  /// that found nothing new (30 min, 1 h, 2 h ...), up to [maxRecheck]. Something new resets the streak.
+  /// (posted today: [freshFor]; this week: 2 h; this month: [maxRecheck]; then 1 day, and 1 week after six months,
+  /// 2 weeks after a year: see [ageRest]), and doubled for every check in a row that found nothing new (30 min,
+  /// 1 h, 2 h ...), up to [maxRecheck]. Something new resets the streak.
   ///
   /// [key] (a [Follow.key]): unless it's one of your [favourites], the rest is at least [_otherRest], so a whole
   /// round fits what the archive answers in an hour.
@@ -73,11 +74,11 @@ class Following {
     final n = s.newest;
     if (n != null) {
       final age = Duration(milliseconds: nowMs - n * 1000);
-      base = age < const Duration(days: 1) ? freshFor : age < const Duration(days: 7) ? const Duration(hours: 2) : maxRecheck;
+      base = ageRest(age);
     }
-    final streak = freshFor * (1 << s.quiet.clamp(0, 5));
-    var d = streak > base ? streak : base;
-    if (d > maxRecheck) d = maxRecheck;
+    var streak = freshFor * (1 << s.quiet.clamp(0, 5));
+    if (streak > maxRecheck) streak = maxRecheck;
+    final d = streak > base ? streak : base;
     // Never sooner than the background refresh interval, so opening (or killing and reopening) the app checks a
     // channel no more often than the background task would.
     var floor = minRest();
@@ -85,6 +86,20 @@ class Following {
     if (floor > maxRecheck) floor = maxRecheck;
     return d < floor ? floor : d;
   }
+
+  /// Rest by the age of an entry's newest post: the longer it's been quiet, the rarer the check.
+  static Duration ageRest(Duration age) {
+    if (age < const Duration(days: 1)) return freshFor;
+    if (age < const Duration(days: 7)) return const Duration(hours: 2);
+    if (age < const Duration(days: 30)) return maxRecheck;
+    if (age < const Duration(days: 182)) return const Duration(days: 1);
+    if (age < const Duration(days: 365)) return const Duration(days: 7);
+    return const Duration(days: 14);
+  }
+
+  /// Entries quiet for a month or more (checked daily or rarer): they hardly use the hour's checks.
+  static bool _quietFor(FollowState s, int nowMs) =>
+      s.newest != null && nowMs - s.newest! * 1000 >= const Duration(days: 30).inMilliseconds;
 
   /// About how many entries a background run checks in an hour (pace log: ~90, with the archive's "slow down"s).
   static const checksPerHour = 90;
@@ -95,13 +110,14 @@ class Following {
   static Set<String> get favouriteKeys => _favs;
 
   /// Picks the [favourites] among [follows] by [score] (higher is more viewed; 0 never counts) and the rest the
-  /// others need: they share the hour's checks the favourites leave.
+  /// others need: they share the hour's checks the favourites leave. [quiet] entries (a month or more without a
+  /// post) rest a day or longer anyway, so they don't count.
   @visibleForTesting
-  static void planRests(List<Follow> follows, Map<String, double> score) {
+  static void planRests(List<Follow> follows, Map<String, double> score, {Set<String> quiet = const {}}) {
     final ranked = [for (final f in follows) if ((score[f.key] ?? 0) > 0) f]
       ..sort((a, b) => score[b.key]!.compareTo(score[a.key]!));
     _favs = {for (final f in ranked.take(favourites)) f.key};
-    final others = follows.length - _favs.length;
+    final others = follows.where((f) => !_favs.contains(f.key) && !quiet.contains(f.key)).length;
     _otherRest = others <= 0 ? Duration.zero : Duration(minutes: (others * 60 / (checksPerHour - _favs.length)).ceil());
   }
 
@@ -120,11 +136,12 @@ class Following {
     return out;
   }
 
-  static Future<void> _planRests(List<Follow> follows) async {
+  static Future<void> _planRests(List<Follow> follows, Map<String, FollowState> states, int nowMs) async {
+    final quiet = {for (final f in follows) if (_quietFor(states[f.key] ?? FollowState(), nowMs)) f.key};
     try {
-      planRests(follows, await viewScores());
+      planRests(follows, await viewScores(), quiet: quiet);
     } catch (e) {
-      planRests(follows, const {}); // no scores: the same rest for all
+      planRests(follows, const {}, quiet: quiet); // no scores: the same rest for all
     }
   }
 
@@ -148,8 +165,9 @@ class Following {
   static Future<Map<String, FollowState>> statesOf(int profile) async {
     final src = followingKey(profile);
     final follows = await FollowStore.follows(profile);
-    await _planRests(follows);
-    return {for (final f in follows) f.key: await _state(src, f)};
+    final states = {for (final f in follows) f.key: await _state(src, f)};
+    await _planRests(follows, states, DateTime.now().millisecondsSinceEpoch);
+    return states;
   }
 
   /// When an entry is next due on its own (opening the feed or the background task), or null if never checked.
@@ -411,7 +429,7 @@ class Following {
     // is due after its learned rest ([recheckAfter]); pull-to-refresh checks all but the ones just checked.
     if (fromStart || !_round.containsKey(source)) {
       final force = _force.remove(source);
-      await _planRests(follows);
+      await _planRests(follows, {for (final f in follows) f.key: states[f]!}, t);
       final stale = follows
           .where((f) => t - states[f]!.at >= (force ? freshFor : recheckAfter(states[f]!, t, key: f.key)).inMilliseconds)
           .toList()

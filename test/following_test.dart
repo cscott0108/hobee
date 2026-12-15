@@ -264,7 +264,11 @@ void main() {
     expect(Following.recheckAfter(FollowState(), now), const Duration(minutes: 30), reason: 'never seen: soon');
     expect(Following.recheckAfter(FollowState(newest: ago(const Duration(hours: 3))), now), const Duration(minutes: 30));
     expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 3))), now), const Duration(hours: 2));
-    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 40))), now), const Duration(hours: 12));
+    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 20))), now), const Duration(hours: 12));
+    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 40))), now), const Duration(days: 1));
+    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 200))), now), const Duration(days: 7));
+    expect(Following.recheckAfter(FollowState(newest: ago(const Duration(days: 400)), quiet: 9), now), const Duration(days: 14),
+        reason: 'a long quiet streak never shortens the age rest');
     // An active entry that keeps coming back empty rests longer each time.
     final busy = ago(const Duration(hours: 1));
     expect(Following.recheckAfter(FollowState(newest: busy, quiet: 1), now), const Duration(hours: 1));
@@ -341,6 +345,10 @@ void main() {
     expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 288));
     expect(Following.recheckAfter(busy, now), const Duration(hours: 1), reason: 'no key: the plain floor');
 
+    // Channels quiet for a month don't count: 88 active others share the 60 checks: 88 min.
+    Following.planRests(list, score, quiet: {for (var i = 100; i < 318; i++) list[i].key});
+    expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 88));
+
     Following.planRests(list.take(40).toList(), const {}); // a short list, nothing viewed
     expect(Following.favouriteKeys, isEmpty);
     expect(Following.recheckAfter(busy, now, key: list[5].key), const Duration(hours: 1), reason: 'fits in an hour anyway');
@@ -354,7 +362,7 @@ void main() {
     Following.minRest = () => const Duration(hours: 1);
     expect(Following.recheckAfter(busy, now), const Duration(hours: 1), reason: 'active: 30 min, raised to the 1 h floor');
     expect(Following.recheckAfter(FollowState(newest: (now - const Duration(days: 40).inMilliseconds) ~/ 1000), now),
-        const Duration(hours: 12), reason: 'quiet channels still rest longer');
+        const Duration(days: 1), reason: 'quiet channels still rest longer');
     Following.minRest = () => const Duration(hours: 4);
     expect(Following.recheckAfter(busy, now), const Duration(hours: 4));
     Following.minRest = () => Duration.zero;
