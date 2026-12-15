@@ -345,9 +345,9 @@ void main() {
     expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 288));
     expect(Following.recheckAfter(busy, now), const Duration(hours: 1), reason: 'no key: the plain floor');
 
-    // Channels quiet for a month don't count: 88 active others share the 60 checks: 88 min.
+    // Channels quiet for a month don't count: 70 active others share the 60 checks: 70 min.
     Following.planRests(list, score, quiet: {for (var i = 100; i < 318; i++) list[i].key});
-    expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 88));
+    expect(Following.recheckAfter(busy, now, key: list[35].key), const Duration(minutes: 70));
 
     Following.planRests(list.take(40).toList(), const {}); // a short list, nothing viewed
     expect(Following.favouriteKeys, isEmpty);
