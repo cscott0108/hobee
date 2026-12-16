@@ -156,7 +156,7 @@ class _DeepSearchScreenState extends State<DeepSearchScreen> {
         key: ValueKey(src),
         title: title,
         sources: false,
-        actions: [FollowButton(Follow(FollowKind.sub, p.sub))],
+        actions: [PageLoadRing(src), FollowButton(Follow(FollowKind.sub, p.sub))],
         header: Column(mainAxisSize: MainAxisSize.min, children: [
           const Padding(padding: EdgeInsets.only(top: 4), child: SubViewToggle()),
           SubResultsHeader(current: src),
@@ -200,7 +200,7 @@ class _DeepSearchScreenState extends State<DeepSearchScreen> {
       key: ValueKey(src),
       title: 'u/${key.replaceFirst('@', ' · r/')}',
       sources: false,
-      actions: [FollowButton(Follow(FollowKind.user, key.split('@').first))],
+      actions: [PageLoadRing(src), FollowButton(Follow(FollowKind.user, key.split('@').first))],
       onTitleTap: () => showAccountSwitcher(context, key),
       header: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ProfileHeader(key.split('@').first),
