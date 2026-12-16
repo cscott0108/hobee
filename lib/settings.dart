@@ -203,6 +203,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: Following.setTwoAtATime,
           ),
         ),
+        ValueListenableBuilder(
+          valueListenable: Following.nightHour,
+          builder: (_, h, _) => ListTile(
+            leading: const Icon(Icons.bedtime_outlined),
+            title: const Text('Check quiet pages at'),
+            subtitle: const Text('Pages with no new post for a month or more are checked once a day or less. Their checks wait for this hour, so daytime runs go to active pages.'),
+            trailing: DropdownButton<int>(
+              key: const Key('night-hour'),
+              value: h,
+              items: [for (var i = 0; i < 24; i++) DropdownMenuItem(value: i, child: Text(Following.hourLabel(i)))],
+              onChanged: (v) => Following.setNightHour(v ?? 4),
+            ),
+          ),
+        ),
         const PaceLogTile(),
         const _Head('Viewing', Icons.photo_outlined),
         ValueListenableBuilder(

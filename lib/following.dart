@@ -186,8 +186,17 @@ class Following {
   static DateTime? nextCheck(FollowState s, int nowMs, {String? key}) =>
       s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(dueAt(s, nowMs, key: key));
 
-  /// Hour of the night (phone time) when quiet entries are checked.
-  static const nightHour = 4;
+  /// Hour (phone time) when quiet entries are checked; set in Settings, 4 AM by default.
+  static final nightHour = ValueNotifier<int>(4);
+  static const _nightKey = 'followNightHour';
+
+  static Future<void> setNightHour(int h) async {
+    nightHour.value = h.clamp(0, 23);
+    await (await SharedPreferences.getInstance()).setInt(_nightKey, nightHour.value);
+  }
+
+  /// '4 AM', '12 PM', '11 PM'.
+  static String hourLabel(int h) => '${h % 12 == 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}';
 
   /// When an entry falls due: last check plus its rest. Entries quiet for a month or more wait for the next
   /// [nightHour] after that, so their checks run overnight and leave the day to active ones. Missed (phone off,
@@ -201,8 +210,9 @@ class Following {
   /// The first [nightHour]:00 (local) at or after [t].
   @visibleForTesting
   static DateTime nightAfter(DateTime t) {
-    var n = DateTime(t.year, t.month, t.day, nightHour);
-    if (n.isBefore(t)) n = DateTime(t.year, t.month, t.day + 1, nightHour);
+    final h = nightHour.value;
+    var n = DateTime(t.year, t.month, t.day, h);
+    if (n.isBefore(t)) n = DateTime(t.year, t.month, t.day + 1, h);
     return n;
   }
 
@@ -236,7 +246,9 @@ class Following {
   static DateTime _slowUntil = DateTime.fromMillisecondsSinceEpoch(0);
 
   static Future<void> loadPrefs() async {
-    twoAtATime.value = (await SharedPreferences.getInstance()).getBool(_twoKey) ?? false;
+    final sp = await SharedPreferences.getInstance();
+    twoAtATime.value = sp.getBool(_twoKey) ?? false;
+    nightHour.value = (sp.getInt(_nightKey) ?? 4).clamp(0, 23);
   }
 
   static Future<void> setTwoAtATime(bool on) async {
@@ -674,6 +686,7 @@ class Following {
 
   @visibleForTesting
   static void debugReset() {
+    nightHour.value = 4;
     _round.clear();
     _favs = {};
     _otherRest = Duration.zero;

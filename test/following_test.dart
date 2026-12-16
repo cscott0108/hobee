@@ -329,6 +329,13 @@ void main() {
     expect(Following.nextCheck(old, now), DateTime(2026, 12, 25, 4), reason: 'two weeks, then the next 4 AM');
     final active = FollowState(at: now, newest: ago(const Duration(days: 3)));
     expect(Following.nextCheck(active, now), at.add(const Duration(hours: 2)), reason: 'not quiet: no waiting for the night');
+    Following.nightHour.value = 23;
+    expect(Following.nextCheck(quiet, now), DateTime(2026, 12, 11, 23), reason: 'the hour picked in Settings');
+    expect(Following.hourLabel(0), '12 AM');
+    expect(Following.hourLabel(4), '4 AM');
+    expect(Following.hourLabel(12), '12 PM');
+    expect(Following.hourLabel(23), '11 PM');
+    Following.nightHour.value = 4;
   });
 
   test('opening the feed checks only entries that are due; a pull checks all but the just-checked', () async {
