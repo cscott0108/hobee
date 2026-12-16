@@ -62,7 +62,7 @@ void main() {
     expect(validSub.hasMatch('u_sample-channel'), isTrue);
     expect(validSub.hasMatch('U_sample_channel'), isTrue);
     expect(validSub.hasMatch('sample-sub'), isFalse);
-    expect(validSub.hasMatch('u_'), isFalse);
+    expect(validSub.hasMatch('u_bad name'), isFalse);
   });
 
   testWidgets('an invalid name does nothing', (t) async {
