@@ -23,10 +23,9 @@ void openAuthor(BuildContext context, String name) {
 }
 
 /// Open subreddit [sub] in Deep Search (no login), e.g. from the viewer. A user's own profile space (u_name)
-/// opens that user instead. Back returns to the Following list or subreddit results it was opened from.
+/// opens as a subreddit too: only what they posted to their profile (the u/ chip opens all their posts). Back returns to the Following list or subreddit results it was opened from.
 void openSubreddit(BuildContext context, String sub) {
   final s = sub.trim().replaceFirst(cleanSub, '');
-  if (s.toLowerCase().startsWith('u_')) return openAuthor(context, s.substring(2));
   if (!validSub.hasMatch(s)) return;
   final cur = deepSource.value;
   final spot = ViewerBack.leaving();
@@ -36,7 +35,7 @@ void openSubreddit(BuildContext context, String sub) {
   ViewerBack.opened(spot);
 }
 
-bool canOpenSub(String s) => s.toLowerCase().startsWith('u_') ? canOpenAuthor(s.substring(2)) : validSub.hasMatch(s);
+bool canOpenSub(String s) => validSub.hasMatch(s);
 
 bool canOpenAuthor(String n) => validName.hasMatch(n) && n != '[deleted]' && n.toLowerCase() != 'automoderator';
 
@@ -133,7 +132,7 @@ class AuthorChip extends StatelessWidget {
   }
 }
 
-/// Subreddit chip for the viewer: tap opens that subreddit's grid (or the user, for u_name).
+/// Subreddit chip for the viewer: tap opens that subreddit's grid (a profile space u_name included).
 class SubChip extends StatelessWidget {
   final String sub;
   const SubChip(this.sub, {super.key});
