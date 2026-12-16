@@ -184,7 +184,37 @@ class Following {
 
   /// When an entry is next due on its own (opening the feed or the background task), or null if never checked.
   static DateTime? nextCheck(FollowState s, int nowMs, {String? key}) =>
-      s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(s.at).add(recheckAfter(s, nowMs, key: key));
+      s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(dueAt(s, nowMs, key: key));
+
+  /// Hour (phone time) when quiet entries are checked; set in Settings, 4 AM by default.
+  static final nightHour = ValueNotifier<int>(4);
+  static const _nightKey = 'followNightHour';
+
+  static Future<void> setNightHour(int h) async {
+    nightHour.value = h.clamp(0, 23);
+    await (await SharedPreferences.getInstance()).setInt(_nightKey, nightHour.value);
+  }
+
+  /// '4 AM', '12 PM', '11 PM'.
+  static String hourLabel(int h) => '${h % 12 == 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}';
+
+  /// When an entry falls due: last check plus its rest. Entries quiet for a month or more wait for the next
+  /// [nightHour] after that, so their checks run overnight and leave the day to active ones. Missed (phone off,
+  /// background not allowed then)? They stay due and the next run takes them.
+  static int dueAt(FollowState s, int nowMs, {String? key}) {
+    final due = DateTime.fromMillisecondsSinceEpoch(s.at).add(recheckAfter(s, nowMs, key: key));
+    if (!_quietFor(s, nowMs)) return due.millisecondsSinceEpoch;
+    return nightAfter(due).millisecondsSinceEpoch;
+  }
+
+  /// The first [nightHour]:00 (local) at or after [t].
+  @visibleForTesting
+  static DateTime nightAfter(DateTime t) {
+    final h = nightHour.value;
+    var n = DateTime(t.year, t.month, t.day, h);
+    if (n.isBefore(t)) n = DateTime(t.year, t.month, t.day + 1, h);
+    return n;
+  }
 
   static final _force = <String>{};
   static final _logged = <String>{}; // sources whose round end is already in the pace log
@@ -216,7 +246,9 @@ class Following {
   static DateTime _slowUntil = DateTime.fromMillisecondsSinceEpoch(0);
 
   static Future<void> loadPrefs() async {
-    twoAtATime.value = (await SharedPreferences.getInstance()).getBool(_twoKey) ?? false;
+    final sp = await SharedPreferences.getInstance();
+    twoAtATime.value = sp.getBool(_twoKey) ?? false;
+    nightHour.value = (sp.getInt(_nightKey) ?? 4).clamp(0, 23);
   }
 
   static Future<void> setTwoAtATime(bool on) async {
@@ -490,12 +522,14 @@ class Following {
     final states = {for (final f in follows) f: await _state(source, f)};
 
     // Start a refresh round when the feed opens, on pull-to-refresh, or on the first call this session. Each entry
-    // is due after its learned rest ([recheckAfter]); pull-to-refresh checks all but the ones just checked.
+    // is due after its learned rest ([dueAt]; quiet ones overnight); pull-to-refresh checks all but the ones just checked.
     if (fromStart || !_round.containsKey(source)) {
       final force = _force.remove(source);
       await _planRests(follows, {for (final f in follows) f.key: states[f]!}, t);
       final stale = follows
-          .where((f) => t - states[f]!.at >= (force ? freshFor : recheckAfter(states[f]!, t, key: f.key)).inMilliseconds)
+          .where((f) => force
+              ? t - states[f]!.at >= freshFor.inMilliseconds
+              : t >= dueAt(states[f]!, t, key: f.key))
           .toList()
         ..sort((a, b) => states[a]!.at.compareTo(states[b]!.at));
       _round[source] = stale;
@@ -652,6 +686,7 @@ class Following {
 
   @visibleForTesting
   static void debugReset() {
+    nightHour.value = 4;
     _round.clear();
     _favs = {};
     _otherRest = Duration.zero;

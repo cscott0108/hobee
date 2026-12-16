@@ -48,13 +48,21 @@ void main() {
     expect(deepPrev.value, isNull);
   });
 
-  testWidgets("a user's profile space (u_name) opens the user", (t) async {
-    await openViewerWith(t, const SubChip('u_sample_channel'));
+  testWidgets("a user's profile space (u_name) opens as a subreddit, not the user", (t) async {
+    await openViewerWith(t, const SubChip('u_sample-channel'));
     await t.tap(find.byKey(const Key('sub-chip')));
     await t.pumpAndSettle();
-    expect(deepSource.value, 'deep:sample_channel');
+    expect(deepSource.value, subKey('u_sample-channel'), reason: 'only the profile posts; hyphens allowed');
+    expect(mainTab.value, 1);
     expect(deepReturn.value, isNull);
     expect(deepPrev.value, 'fol:1', reason: 'Back returns to the Following list');
+  });
+
+  test('profile spaces pass the subreddit check; hyphens only after u_', () {
+    expect(validSub.hasMatch('u_sample-channel'), isTrue);
+    expect(validSub.hasMatch('U_sample_channel'), isTrue);
+    expect(validSub.hasMatch('sample-sub'), isFalse);
+    expect(validSub.hasMatch('u_bad name'), isFalse);
   });
 
   testWidgets('an invalid name does nothing', (t) async {

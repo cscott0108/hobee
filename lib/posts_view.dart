@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_active.dart' show PageLoad;
 import 'feed.dart';
 import 'filters.dart';
 import 'gallery.dart';
@@ -23,4 +24,22 @@ class PostsView extends StatelessWidget {
             : FeedScreen(key: const ValueKey('f'), title: title, sources: sources, leading: leading, actions: actions, header: header, onTitleTap: onTitleTap),
       );
   }
+}
+
+/// Small spinning ring for a user or subreddit page's top bar while that page is loading posts (opening it,
+/// pulling to refresh, older posts as you scroll). Background Following checks don't show here.
+class PageLoadRing extends StatelessWidget {
+  final String source;
+  const PageLoadRing(this.source, {super.key});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: PageLoad.loading,
+        builder: (_, m, _) => m.containsKey(source)
+            ? const Padding(
+                key: Key('page-loading'),
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Center(widthFactor: 1, child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2))),
+              )
+            : const SizedBox.shrink(),
+      );
 }

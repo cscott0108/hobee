@@ -54,7 +54,7 @@ class Api {
       final newest = fromStart || await Db.count(source) == 0;
       final n = await PageLoad.run(() => isDeep(source)
           ? Archive.fetchMore(source, fromStart: fromStart)
-          : SubSearch.fetchMore(source, fromStart: fromStart));
+          : SubSearch.fetchMore(source, fromStart: fromStart), source: source);
       if (newest && n >= 0) {
         try {
           await Following.pageChecked(source);

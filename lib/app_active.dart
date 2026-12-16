@@ -70,12 +70,29 @@ class PageLoad {
   @visibleForTesting
   static Duration poll = const Duration(milliseconds: 500);
 
-  static Future<T> run<T>(Future<T> Function() f) async {
+  /// Pages loading right now, by source, with how many loads each has running (for the ring in the top bar).
+  static final loading = ValueNotifier<Map<String, int>>(const {});
+
+  static void _count(String? source, int by) {
+    if (source == null) return;
+    final m = Map<String, int>.of(loading.value);
+    final n = (m[source] ?? 0) + by;
+    if (n > 0) {
+      m[source] = n;
+    } else {
+      m.remove(source);
+    }
+    loading.value = m;
+  }
+
+  static Future<T> run<T>(Future<T> Function() f, {String? source}) async {
     _n++;
+    _count(source, 1);
     try {
       return await f();
     } finally {
       _n--;
+      _count(source, -1);
       _ended = DateTime.now();
     }
   }
@@ -95,5 +112,6 @@ class PageLoad {
   static void reset() {
     _n = 0;
     _ended = null;
+    loading.value = const {};
   }
 }

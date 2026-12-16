@@ -27,7 +27,8 @@ String subKey(String sub, {String q = '', String author = ''}) {
 }
 
 final cleanSubName = RegExp(r'^/?r/', caseSensitive: false);
-final validSub = RegExp(r'^[A-Za-z0-9_]{2,30}$');
+/// A subreddit name, or a user's own profile space `u_NAME` (usernames may hold hyphens).
+final validSub = RegExp(r'^(?:[A-Za-z0-9_]{2,30}|[uU]_[A-Za-z0-9_-]{2,30})$');
 
 /// Results options that only re-filter what is loaded (no refetch).
 enum SrSort { newest, top, comments }
