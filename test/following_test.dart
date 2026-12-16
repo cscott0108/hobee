@@ -316,6 +316,21 @@ void main() {
     expect(Following.recheckAfter(FollowState(newest: busy, quiet: 9), now), const Duration(hours: 12));
   });
 
+  test('quiet entries fall due at the next 4 AM after their rest; active ones keep their own time', () {
+    final at = DateTime(2026, 12, 10, 15, 30); // local time
+    final now = at.millisecondsSinceEpoch;
+    int ago(Duration d) => (now - d.inMilliseconds) ~/ 1000;
+    expect(Following.nightAfter(DateTime(2026, 12, 11, 15, 30)), DateTime(2026, 12, 12, 4));
+    expect(Following.nightAfter(DateTime(2026, 12, 11, 3, 59)), DateTime(2026, 12, 11, 4));
+    expect(Following.nightAfter(DateTime(2026, 12, 11, 4)), DateTime(2026, 12, 11, 4));
+    final quiet = FollowState(at: now, newest: ago(const Duration(days: 40)));
+    expect(Following.nextCheck(quiet, now), DateTime(2026, 12, 12, 4), reason: 'a day of rest, then the next 4 AM');
+    final old = FollowState(at: now, newest: ago(const Duration(days: 400)));
+    expect(Following.nextCheck(old, now), DateTime(2026, 12, 25, 4), reason: 'two weeks, then the next 4 AM');
+    final active = FollowState(at: now, newest: ago(const Duration(days: 3)));
+    expect(Following.nextCheck(active, now), at.add(const Duration(hours: 2)), reason: 'not quiet: no waiting for the night');
+  });
+
   test('opening the feed checks only entries that are due; a pull checks all but the just-checked', () async {
     Following.budget = 10;
     // Posts from t0 minus a few hours for aa, months-old for the rest.

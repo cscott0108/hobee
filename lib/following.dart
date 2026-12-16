@@ -184,7 +184,27 @@ class Following {
 
   /// When an entry is next due on its own (opening the feed or the background task), or null if never checked.
   static DateTime? nextCheck(FollowState s, int nowMs, {String? key}) =>
-      s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(s.at).add(recheckAfter(s, nowMs, key: key));
+      s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(dueAt(s, nowMs, key: key));
+
+  /// Hour of the night (phone time) when quiet entries are checked.
+  static const nightHour = 4;
+
+  /// When an entry falls due: last check plus its rest. Entries quiet for a month or more wait for the next
+  /// [nightHour] after that, so their checks run overnight and leave the day to active ones. Missed (phone off,
+  /// background not allowed then)? They stay due and the next run takes them.
+  static int dueAt(FollowState s, int nowMs, {String? key}) {
+    final due = DateTime.fromMillisecondsSinceEpoch(s.at).add(recheckAfter(s, nowMs, key: key));
+    if (!_quietFor(s, nowMs)) return due.millisecondsSinceEpoch;
+    return nightAfter(due).millisecondsSinceEpoch;
+  }
+
+  /// The first [nightHour]:00 (local) at or after [t].
+  @visibleForTesting
+  static DateTime nightAfter(DateTime t) {
+    var n = DateTime(t.year, t.month, t.day, nightHour);
+    if (n.isBefore(t)) n = DateTime(t.year, t.month, t.day + 1, nightHour);
+    return n;
+  }
 
   static final _force = <String>{};
   static final _logged = <String>{}; // sources whose round end is already in the pace log
@@ -490,12 +510,14 @@ class Following {
     final states = {for (final f in follows) f: await _state(source, f)};
 
     // Start a refresh round when the feed opens, on pull-to-refresh, or on the first call this session. Each entry
-    // is due after its learned rest ([recheckAfter]); pull-to-refresh checks all but the ones just checked.
+    // is due after its learned rest ([dueAt]; quiet ones overnight); pull-to-refresh checks all but the ones just checked.
     if (fromStart || !_round.containsKey(source)) {
       final force = _force.remove(source);
       await _planRests(follows, {for (final f in follows) f.key: states[f]!}, t);
       final stale = follows
-          .where((f) => t - states[f]!.at >= (force ? freshFor : recheckAfter(states[f]!, t, key: f.key)).inMilliseconds)
+          .where((f) => force
+              ? t - states[f]!.at >= freshFor.inMilliseconds
+              : t >= dueAt(states[f]!, t, key: f.key))
           .toList()
         ..sort((a, b) => states[a]!.at.compareTo(states[b]!.at));
       _round[source] = stale;
