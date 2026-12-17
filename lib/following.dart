@@ -540,6 +540,9 @@ class Following {
       _filled[source] = {};
     }
     final queue = _round[source]!;
+    // Entries removed from the list since the round started (or cleaned up as duplicates) are skipped; new ones
+    // join the next round.
+    queue.removeWhere((f) => !states.containsKey(f));
     var (checked, total, failed) = _checked[source]!;
     total = follows.length;
     var added = 0;
@@ -732,8 +735,10 @@ class FollowingRefresher {
           first = false;
           if (n < 0 || !Following.refreshing(source)) break;
         }
-      } catch (_) {
-        // a failed batch ends this loop; the next refresh or scroll starts it again
+      } catch (e) {
+        // A failed batch ends this loop; the next refresh or scroll starts it again. Say so, rather than leave the
+        // last "Checked X of Y" up as if it were still going.
+        if (gen == _gen) followingStatus.value = 'Update stopped (${Following.failReason(e)}) · pull down to retry';
       } finally {
         if (gen == _gen) _source = null;
       }
