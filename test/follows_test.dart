@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/db.dart';
 import 'package:hobee/follows.dart';
 import 'package:hobee/follows_ui.dart';
+import 'package:hobee/list_back.dart';
 import 'package:hobee/nav.dart';
 import 'package:hobee/sub_search.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -182,6 +183,47 @@ void main() {
       await t.tap(find.byKey(const Key('channel-r/pics')));
       await t.pumpAndSettle();
       expect(deepSource.value, subKey('pics'));
+    });
+
+    testWidgets('Back from a page opened from the list reopens the list where it was', (t) async {
+      final id = await t.runAsync(() async => (await FollowStore.profiles()).first.id);
+      ListSpot? reopened;
+      ListBack.reopen = (s) => reopened = s;
+      deepSource.value = 'fol:$id';
+      deepPrev.value = null;
+      deepReturn.value = null;
+      mainTab.value = 1;
+      await t.pumpWidget(MaterialApp(
+        home: Builder(builder: (c) => Scaffold(body: TextButton(onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => FollowsScreen(profile: id, initialSort: 'post'))), child: const Text('go')))),
+      ));
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      for (var i = 0; i < 50 && find.byKey(const Key('channel-u/spez')).evaluate().isEmpty; i++) {
+        await t.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+        await t.pump();
+      }
+      await t.tap(find.byKey(const Key('channel-u/spez')));
+      await t.pumpAndSettle();
+      expect(deepSource.value, 'deep:spez');
+
+      expect(ListBack.back(), isTrue);
+      await t.pump();
+      expect(deepSource.value, 'fol:$id', reason: 'the Following page under the list comes back');
+      expect(mainTab.value, 1);
+      expect(reopened?.profile, id, reason: 'and the list opens again on top of it');
+      expect(reopened?.sortBy, 'post', reason: 'sorted the same way');
+      expect(ListBack.back(), isFalse, reason: 'only once');
+    });
+
+    test('Back from somewhere else is not taken by the list', () {
+      ListBack.reset();
+      deepSource.value = 'fol:1';
+      mainTab.value = 1;
+      ListBack.leaving(1, 0, 'name', null);
+      deepSource.value = 'deep:sample_user';
+      ListBack.opened();
+      deepSource.value = 'deep:sample_other'; // went on to another page
+      expect(ListBack.back(), isFalse);
     });
   });
 }

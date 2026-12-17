@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'age.dart';
 import 'following.dart';
+import 'list_back.dart';
 import 'follows.dart';
 import 'pace_log.dart' show saveTextToDownloads;
 import 'sub_users.dart';
@@ -27,7 +28,11 @@ Future<String?> _askName(BuildContext context, String title, {String initial = '
 /// [profile] picks the list shown first (default: the one used in Following).
 class FollowsScreen extends StatefulWidget {
   final int? profile;
-  const FollowsScreen({super.key, this.profile});
+  /// Where to open (Back from a page opened from this list): scroll offset, sort and status filter.
+  final double initialOffset;
+  final String initialSort;
+  final Object? initialOnly;
+  const FollowsScreen({super.key, this.profile, this.initialOffset = 0, this.initialSort = 'name', this.initialOnly});
   @override
   State<FollowsScreen> createState() => _FollowsScreenState();
 }
@@ -40,11 +45,15 @@ class _FollowsScreenState extends State<FollowsScreen> {
   Map<String, FollowState> states = const {};
   ChannelHealth? only; // status filter (null: all)
   String sortBy = 'name'; // name, post, checked, status
+  late final scroll = ScrollController(initialScrollOffset: widget.initialOffset);
 
   @override
   void initState() {
     super.initState();
     shown = widget.profile;
+    sortBy = widget.initialSort;
+    final o = widget.initialOnly;
+    if (o is ChannelHealth) only = o;
     FollowStore.version.addListener(_reload);
     _reload();
   }
@@ -52,6 +61,7 @@ class _FollowsScreenState extends State<FollowsScreen> {
   @override
   void dispose() {
     FollowStore.version.removeListener(_reload);
+    scroll.dispose();
     super.dispose();
   }
 
@@ -322,6 +332,7 @@ class _FollowsScreenState extends State<FollowsScreen> {
                   ),
                 )
               : ListView.builder(
+                  controller: scroll,
                   itemCount: list.length,
                   itemBuilder: (_, i) {
                     final x = list[i];
@@ -329,7 +340,11 @@ class _FollowsScreenState extends State<FollowsScreen> {
                     return ListTile(
                       key: Key('channel-${x.key}'),
                       dense: true,
-                      onTap: () => x.kind == FollowKind.sub ? openSubreddit(context, x.name) : openAuthor(context, x.name),
+                      onTap: () {
+                        ListBack.leaving(shown, scroll.hasClients ? scroll.offset : 0, sortBy, only);
+                        x.kind == FollowKind.sub ? openSubreddit(context, x.name) : openAuthor(context, x.name);
+                        ListBack.opened();
+                      },
                       leading: Icon(x.kind == FollowKind.sub ? Icons.forum_outlined : Icons.person_outline),
                       title: Row(children: [
                         Flexible(child: Text(x.label, overflow: TextOverflow.ellipsis)),
