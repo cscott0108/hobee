@@ -44,6 +44,8 @@ void main() {
     Following.debugReset();
     Following.minGap = Following.maxGap = Following.gap = Duration.zero;
     Following.budget = 10;
+    Following.retryPause = Duration.zero;
+    addTearDown(() => Following.retryPause = const Duration(minutes: 2));
     var broken = true;
     Following.fetchPage = (f, {int? after, int? before, int limit = 100}) async {
       if (f.name == 'gone' && broken) throw Exception('No response in 20 s (timed out)');
@@ -54,7 +56,7 @@ void main() {
     };
     await Following.fetchMore(src, now: DateTime.fromMillisecondsSinceEpoch(now));
     var st = await Following.statesOf(pid);
-    expect(st['r/gone']!.fails, 2, reason: 'failed, retried at the end of the round, failed again');
+    expect(st['r/gone']!.fails, 3, reason: 'failed, retried at the end of the round, failed again, and once more after a pause');
     expect(st['r/gone']!.err, 'timed out');
     expect(healthOf(st['r/gone']!, now), ChannelHealth.failing);
     expect(st['r/fine']!.fails, 0);

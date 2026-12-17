@@ -67,6 +67,7 @@ void main() {
     Following.maxGap = Duration.zero;
     Following.gap = Duration.zero;
     Following.minRest = () => Duration.zero; // the learned rest alone; the floor has its own test
+    Following.retryPause = Duration.zero;
     Following.debugReset();
   });
 
@@ -296,10 +297,15 @@ void main() {
     expect(Following.fillPagesLeft(const []), 0);
 
     Following.pageSize = 3;
-    final now = DateTime.fromMillisecondsSinceEpoch(200 * 1000); // the fake posts are all inside the window
+    // Windows reaching back to 1970, so the fake posts are all inside them.
+    Following.subWindow = Following.userWindow = const Duration(days: 365 * 60);
+    addTearDown(() {
+      Following.subWindow = const Duration(days: 60);
+      Following.userWindow = const Duration(days: 180);
+    });
     String? seen;
     for (var i = 0; i < 20; i++) {
-      await Following.fetchMore(src, fromStart: i == 0, now: now);
+      await Following.fetchMore(src, fromStart: i == 0, now: t0);
       final st = followingStatus.value ?? '';
       if (st.contains('filling back')) {
         seen = st;
@@ -311,8 +317,6 @@ void main() {
   });
 
   test('an entry that fails twice while the archive is busy gets one last try after a pause', () async {
-    Following.retryPause = Duration.zero;
-    addTearDown(() => Following.retryPause = const Duration(minutes: 2));
     var busyFor = 2; // r/bb times out twice, then answers
     Following.fetchPage = (f, {after, before, limit = 100}) {
       if (f.label == 'r/bb' && busyFor-- > 0) throw Exception('Timeout. Maybe slow down a bit');
