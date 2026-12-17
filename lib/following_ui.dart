@@ -86,22 +86,7 @@ class _FollowingPanelState extends State<FollowingPanel> {
   }
 }
 
-/// Progress line shown above the Following feed.
-class FollowingStatusBar extends StatelessWidget {
-  const FollowingStatusBar({super.key});
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: followingStatus,
-        builder: (_, s, _) => s == null
-            ? const SizedBox.shrink()
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                child: Text(s, key: const Key('following-status'), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
-              ),
-      );
-}
-
-/// All · From subreddits · From users · Top 30, under the Following status line.
+/// All · From subreddits · From users · Top 30, at the top of the Following feed.
 class FollowingKindChips extends StatelessWidget {
   const FollowingKindChips({super.key});
   @override
