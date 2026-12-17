@@ -193,9 +193,11 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   // While you're scrolled down, what the background refresh saves waits instead of moving the grid under you:
   // [_keep] holds the posts shown when the hold began (posts older than [_keepOldest] still join at the bottom),
-  // [_waiting] counts the new ones. Back at the top (or the pill), they all go in at once.
+  // [_waiting] counts the new ones: only those newer than the newest shown ([_keepNewest]), which go in at the top.
+  // Older posts saved meanwhile (filling back) take their date's place further down and aren't counted.
+  // Back at the top (or the pill), they all go in at once.
   Set<String>? _keep;
-  int _keepOldest = 0, _countAtHold = 0, _waiting = 0;
+  int _keepOldest = 0, _keepNewest = 0, _waiting = 0;
   // 'Hide gone images' as it was when you scrolled away (tiles found gone meanwhile leave at the top).
   Set<String>? _goneSnap;
   bool _goneHeld = false;
@@ -414,8 +416,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final keep = _keep;
     if (keep != null) {
       final n0 = all.length;
+      final all0 = all;
       all = [for (final p in all) if (keep.contains(p.id) || p.created < _keepOldest) p];
-      if (n0 != all.length) _waiting = max(_waiting, n - _countAtHold);
+      if (n0 != all.length) _waiting = max(_waiting, newAtTop(all0, _keepNewest));
     }
     _matchKey = key;
     _all = all;
@@ -508,15 +511,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
     if (_keep != null || _all.isEmpty) return;
     _keep = {for (final p in _all) p.id};
     _keepOldest = _all.map((p) => p.created).reduce(min);
-    _countAtHold = _count;
+    _keepNewest = _all.map((p) => p.created).reduce(max);
     _gridLog('held_new');
   }
 
   Future<void> _countWaiting() async {
     final src = effectiveSource();
-    final n = await Db.count(src);
+    final w = await Db.countNewer(src, _keepNewest);
     if (!mounted || src != effectiveSource() || _keep == null) return;
-    final w = max(0, n - _countAtHold);
     if (w != _waiting) setState(() => _waiting = w);
   }
 
@@ -1083,6 +1085,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
     );
   }
 }
+
+/// Posts in [loaded] newer than [newest] (epoch seconds): what the "new posts" pill counts.
+@visibleForTesting
+int newAtTop(Iterable<Post> loaded, int newest) => loaded.where((p) => p.created > newest).length;
 
 /// Floating over a scrolled-down grid: an up arrow back to the top, or "12 new posts" once new ones wait there.
 class TopPill extends StatelessWidget {
