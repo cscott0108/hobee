@@ -216,6 +216,14 @@ class Following {
     return n;
   }
 
+  /// A round's order: the 30 pages you look at most first, then the rest, each longest-unchecked first.
+  @visibleForTesting
+  static int roundOrder(Follow a, Follow b, int atA, int atB) {
+    final fa = _favs.contains(a.key), fb = _favs.contains(b.key);
+    if (fa != fb) return fa ? -1 : 1;
+    return atA.compareTo(atB);
+  }
+
   static final _force = <String>{};
   static final _logged = <String>{}; // sources whose round end is already in the pace log
 
@@ -534,7 +542,7 @@ class Following {
               ? t - states[f]!.at >= freshFor.inMilliseconds
               : t >= dueAt(states[f]!, t, key: f.key))
           .toList()
-        ..sort((a, b) => states[a]!.at.compareTo(states[b]!.at));
+        ..sort((a, b) => roundOrder(a, b, states[a]!.at, states[b]!.at));
       _round[source] = stale;
       _logged.remove(source);
       PaceLog.marker('round_start', 'due=${stale.length};total=${follows.length};forced=$force;favs=${_favs.length};rest_min=${_otherRest.inMinutes}').ignore();

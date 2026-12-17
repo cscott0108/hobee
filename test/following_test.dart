@@ -336,6 +336,16 @@ void main() {
     expect(busyFor, 99 - 3);
   });
 
+  test('a round checks the 30 pages you look at most first, then the longest unchecked', () {
+    final list = [for (var i = 0; i < 40; i++) Follow(FollowKind.sub, 'sample_sub_$i')];
+    Following.planRests(list, {for (var i = 0; i < 30; i++) list[i].key: 100.0 - i});
+    final at = {for (var i = 0; i < 40; i++) list[i].key: 1000 - i}; // the later in the list, the longer unchecked
+    final order = [...list]..sort((a, b) => Following.roundOrder(a, b, at[a.key]!, at[b.key]!));
+    expect(order.take(30).every((f) => Following.favouriteKeys.contains(f.key)), isTrue);
+    expect(order.first, list[29], reason: 'among the 30, the longest unchecked first');
+    expect(order[30], list[39], reason: 'then the rest, longest unchecked first');
+  });
+
   test('opening a followed page counts as its check: new posts join the list, nothing new keeps the rest', () async {
     await FollowStore.setActive(pid);
     for (var i = 0; i < 20 && (i == 0 || Following.refreshing(src)); i++) {

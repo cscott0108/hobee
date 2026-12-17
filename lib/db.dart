@@ -403,6 +403,12 @@ class Db {
     return Sqflite.firstIntValue(await d.rawQuery('SELECT COUNT(*) FROM posts WHERE source=? AND created>?', [source, created])) ?? 0;
   }
 
+  /// The newest post's created_utc for [source] (seconds), or 0 when it has none.
+  static Future<int> newest(String source) async {
+    final d = await db;
+    return Sqflite.firstIntValue(await d.rawQuery('SELECT MAX(created) FROM posts WHERE source=?', [source])) ?? 0;
+  }
+
   static Future<int> count(String source) async {
     final d = await db;
     return Sqflite.firstIntValue(await d.rawQuery('SELECT COUNT(*) FROM posts WHERE source=?', [source])) ?? 0;
