@@ -251,6 +251,21 @@ void main() {
     expect(FollowingRefresher.running(src), isFalse);
   });
 
+  test('entries removed from the list mid-round are skipped; the round keeps going', () async {
+    Following.budget = 1;
+    await Following.fetchMore(src, now: t0); // the round is planned with all 4; one is checked
+    await FollowStore.remove(pid, const Follow(FollowKind.sub, 'bb'));
+    await FollowStore.remove(pid, const Follow(FollowKind.user, 'ddd'));
+    FollowingRefresher.start(src);
+    for (var i = 0;
+        i < 100 && (!(followingStatus.value ?? '').startsWith('All 2 checked') || FollowingRefresher.running(src));
+        i++) {
+      await Future.delayed(const Duration(milliseconds: 20));
+    }
+    expect(followingStatus.value, startsWith('All 2 checked'), reason: 'used to stop at the first removed entry');
+    expect(fake.calls.where((c) => c.startsWith('r/bb') || c.startsWith('u/ddd')), isEmpty);
+  });
+
   test('a background run continues the active profile round until done', () async {
     Following.budget = 1;
     await FollowStore.setActive(pid);
