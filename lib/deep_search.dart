@@ -185,6 +185,7 @@ class _DeepSearchScreenState extends State<DeepSearchScreen> {
           header: const Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [FollowingStatusBar(), FollowingKindChips()]),
           leading: IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Back', onPressed: _reset),
           actions: [
+            FollowingLoadRing(src),
             IconButton(
               key: const Key('following-list'),
               icon: const Icon(Icons.format_list_bulleted),

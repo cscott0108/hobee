@@ -707,8 +707,16 @@ class Following {
 /// Runs a profile's refresh round to the end, independent of any screen: switching tabs or opening the
 /// viewer doesn't stop it. One source at a time; starting another one stops the previous loop.
 class FollowingRefresher {
-  static String? _source;
+  static String? __source;
   static int _gen = 0;
+
+  /// The source whose round is running (null: none), for the ring in the Following page's top bar.
+  static final active = ValueNotifier<String?>(null);
+  static String? get _source => __source;
+  static set _source(String? s) {
+    __source = s;
+    active.value = s;
+  }
 
   static bool running(String source) => _source == source;
 
