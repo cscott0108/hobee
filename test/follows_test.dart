@@ -133,6 +133,23 @@ void main() {
       expect(find.text('go'), findsOneWidget, reason: 'screen closes after saving');
     });
 
+    test('remove entries also in another list: only this list changes; r/u_name matches u/name', () async {
+      final a = await FollowStore.createProfile('Dupes A');
+      final b = await FollowStore.createProfile('Dupes B');
+      await FollowStore.add(a, parseFollowList('r/sample_one r/Sample_Two r/sample_only_a u/sample_user r/u_sample_other').follows);
+      await FollowStore.add(b, parseFollowList('r/SAMPLE_ONE r/sample_two u/sample_other r/u_sample_user r/sample_only_b').follows);
+      // parseFollowList turns r/u_name into u/name; add the profile-space form directly to cover it too.
+      await FollowStore.add(a, const [Follow(FollowKind.sub, 'u_sample_third')]);
+      await FollowStore.add(b, const [Follow(FollowKind.user, 'sample_third')]);
+      final dupes = await FollowStore.alsoIn(a, b);
+      expect(dupes.map((f) => f.key).toSet(), {'r/sample_one', 'r/sample_two', 'u/sample_user', 'u/sample_other', 'r/u_sample_third'});
+      expect(await FollowStore.alsoIn(a, a), isEmpty, reason: 'a list against itself');
+      expect(await FollowStore.removeAll(a, dupes), 5);
+      expect((await FollowStore.follows(a)).map((f) => f.label), ['r/sample_only_a']);
+      expect((await FollowStore.follows(b)).length, 6, reason: 'the other list is not changed');
+      expect(await FollowStore.alsoIn(a, b), isEmpty);
+    });
+
     test('rename profile', () async {
       final main = (await FollowStore.profiles()).first.id;
       await FollowStore.renameProfile(main, 'Everything');

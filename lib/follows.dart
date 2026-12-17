@@ -237,6 +237,34 @@ class FollowStore {
     return added;
   }
 
+  /// One key per channel: a user's own profile space r/u_name counts as u/name.
+  static String sameKey(Follow f) {
+    final n = f.name.toLowerCase();
+    if (f.kind == FollowKind.sub && n.startsWith('u_') && n.length > 2) return 'u/${n.substring(2)}';
+    return f.key;
+  }
+
+  /// Entries of [profile] that list [other] also has (case-insensitive; r/u_name matches u/name).
+  static Future<List<Follow>> alsoIn(int profile, int other) async {
+    if (profile == other) return const [];
+    final theirs = {for (final f in await follows(other)) sameKey(f)};
+    return [for (final f in await follows(profile)) if (theirs.contains(sameKey(f))) f];
+  }
+
+  /// Removes [fs] from [profile] in one go. Returns how many were removed.
+  static Future<int> removeAll(int profile, List<Follow> fs) async {
+    final d = await Db.db;
+    var n = 0;
+    await d.transaction((t) async {
+      for (final f in fs) {
+        n += await t.delete('follows',
+            where: 'profile=? AND kind=? AND name=? COLLATE NOCASE', whereArgs: [profile, f.kind == FollowKind.sub ? 'r' : 'u', f.name]);
+      }
+    });
+    version.value++;
+    return n;
+  }
+
   static Future<void> remove(int profile, Follow f) async {
     final d = await Db.db;
     await d.delete('follows', where: 'profile=? AND kind=? AND name=? COLLATE NOCASE', whereArgs: [profile, f.kind == FollowKind.sub ? 'r' : 'u', f.name]);

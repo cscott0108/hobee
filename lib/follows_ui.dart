@@ -108,6 +108,42 @@ class _FollowsScreenState extends State<FollowsScreen> {
     if (!await FollowStore.deleteProfile(cur.id)) _snack('The last profile can\'t be deleted');
   }
 
+  /// Remove from the shown list every entry another list also has (that list stays as it is).
+  Future<void> _removeAlsoIn() async {
+    final cur = profiles.firstWhere((p) => p.id == shown);
+    final others = profiles.where((p) => p.id != cur.id).toList();
+    if (others.isEmpty) return _snack('There is no other list to compare with');
+    final other = await showDialog<Profile>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('Remove entries from "${cur.name}" that are also in…'),
+        children: [
+          for (final p in others)
+            SimpleDialogOption(key: Key('also-in-${p.id}'), onPressed: () => Navigator.pop(ctx, p), child: Text(p.name)),
+        ],
+      ),
+    );
+    if (other == null || !mounted) return;
+    final dupes = await FollowStore.alsoIn(cur.id, other.id);
+    if (!mounted) return;
+    if (dupes.isEmpty) return _snack('No entries of "${cur.name}" are also in "${other.name}"');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove ${dupes.length} ${dupes.length == 1 ? 'entry' : 'entries'}?'),
+        content: Text('They are in both "${cur.name}" and "${other.name}". They will be removed from "${cur.name}" only; '
+            '"${other.name}" is not changed.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(key: const Key('also-in-remove'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final n = await FollowStore.removeAll(cur.id, dupes);
+    _snack('Removed $n ${n == 1 ? 'entry' : 'entries'} from "${cur.name}"');
+  }
+
   Future<void> _export({required bool csv}) async {
     final name = profiles.firstWhere((p) => p.id == shown).name.replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
     try {
@@ -191,6 +227,7 @@ class _FollowsScreenState extends State<FollowsScreen> {
               'new' => _newProfile(),
               'rename' => _rename(),
               'delete' => _delete(),
+              'dupes' => _removeAlsoIn(),
               'txt' => _export(csv: false),
               'csv' => _export(csv: true),
               'copy' => Clipboard.setData(ClipboardData(text: exportFollows(follows))).then((_) => _snack('Copied ${follows.length} entries')),
@@ -200,6 +237,7 @@ class _FollowsScreenState extends State<FollowsScreen> {
               PopupMenuItem(value: 'new', child: Text('New profile')),
               PopupMenuItem(value: 'rename', child: Text('Rename profile')),
               PopupMenuItem(value: 'delete', child: Text('Delete profile')),
+              PopupMenuItem(value: 'dupes', child: Text('Remove entries also in…')),
               PopupMenuDivider(),
               PopupMenuItem(value: 'txt', child: Text('Export as text')),
               PopupMenuItem(value: 'csv', child: Text('Export as CSV')),
