@@ -76,7 +76,7 @@ void main() {
   test('a refresh round goes through every entry in small batches, then pages back', () async {
     expect(await Following.fetchMore(src, now: t0), greaterThan(0));
     expect(fake.calls.length, 2, reason: 'budget of 2 requests per call');
-    expect(followingStatus.value, startsWith('Checked 2 of 4'));
+    expect(followingStatus.value, startsWith('Checking for newer posts: 2 of 4'));
     await Following.fetchMore(src, now: t0);
     expect(fake.calls.length, 4);
     expect(followingStatus.value, startsWith('All 4 checked'));
@@ -307,13 +307,13 @@ void main() {
     for (var i = 0; i < 20; i++) {
       await Following.fetchMore(src, fromStart: i == 0, now: t0);
       final st = followingStatus.value ?? '';
-      if (st.contains('filling back')) {
+      if (st.contains('adding older posts')) {
         seen = st;
         break;
       }
       if (!Following.refreshing(src)) break;
     }
-    expect(seen, matches(RegExp(r'filling back: \d+ to go · up to ~\d+ min$')));
+    expect(seen, matches(RegExp(r'adding older posts: \d+ to go · up to ~\d+ min$')));
   });
 
   test('an entry that fails twice while the archive is busy gets one last try after a pause', () async {
@@ -334,6 +334,16 @@ void main() {
     await Following.fetchMore(src, fromStart: true, now: t0.add(const Duration(days: 30)));
     expect(followingStatus.value, contains('1 failed'));
     expect(busyFor, 99 - 3);
+  });
+
+  test('a round checks the 30 pages you look at most first, then the longest unchecked', () {
+    final list = [for (var i = 0; i < 40; i++) Follow(FollowKind.sub, 'sample_sub_$i')];
+    Following.planRests(list, {for (var i = 0; i < 30; i++) list[i].key: 100.0 - i});
+    final at = {for (var i = 0; i < 40; i++) list[i].key: 1000 - i}; // the later in the list, the longer unchecked
+    final order = [...list]..sort((a, b) => Following.roundOrder(a, b, at[a.key]!, at[b.key]!));
+    expect(order.take(30).every((f) => Following.favouriteKeys.contains(f.key)), isTrue);
+    expect(order.first, list[29], reason: 'among the 30, the longest unchecked first');
+    expect(order[30], list[39], reason: 'then the rest, longest unchecked first');
   });
 
   test('opening a followed page counts as its check: new posts join the list, nothing new keeps the rest', () async {

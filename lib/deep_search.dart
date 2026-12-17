@@ -159,6 +159,7 @@ class _DeepSearchScreenState extends State<DeepSearchScreen> {
         title: title,
         sources: false,
         actions: [PageLoadRing(src), FollowButton(Follow(FollowKind.sub, p.sub))],
+        statusSource: src,
         header: Column(mainAxisSize: MainAxisSize.min, children: [
           const Padding(padding: EdgeInsets.only(top: 4), child: SubViewToggle()),
           SubResultsHeader(current: src),
@@ -184,7 +185,8 @@ class _DeepSearchScreenState extends State<DeepSearchScreen> {
           key: ValueKey(src),
           title: 'Following · ${s.data?.where((p) => p.id == followingProfile(src)).map((p) => p.name).firstOrNull ?? ''}',
           sources: false,
-          header: const Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [FollowingStatusBar(), FollowingKindChips()]),
+          statusSource: src,
+          header: const FollowingKindChips(),
           leading: IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Back', onPressed: _reset),
           actions: [
             FollowingLoadRing(src),
@@ -204,6 +206,7 @@ class _DeepSearchScreenState extends State<DeepSearchScreen> {
       title: 'u/${key.replaceFirst('@', ' · r/')}',
       sources: false,
       actions: [PageLoadRing(src), FollowButton(Follow(FollowKind.user, key.split('@').first))],
+      statusSource: src,
       onTitleTap: () => showAccountSwitcher(context, key),
       header: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ProfileHeader(key.split('@').first),

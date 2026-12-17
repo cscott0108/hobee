@@ -5,6 +5,7 @@ import 'feed.dart';
 import 'filters.dart';
 import 'gallery.dart';
 import 'keyword_ui.dart';
+import 'load_status_bar.dart';
 
 /// Gallery grid or feed (Card/Slides/Compact), following the chosen post layout.
 class PostsView extends StatelessWidget {
@@ -14,16 +15,27 @@ class PostsView extends StatelessWidget {
   final List<Widget> actions;
   final Widget? header;
   final VoidCallback? onTitleTap;
-  const PostsView({super.key, this.title, this.sources = true, this.leading, this.actions = const [], this.header, this.onTitleTap});
+  /// The source whose loading shows in the drop-down bar under the top bar (null: no bar).
+  final String? statusSource;
+  const PostsView(
+      {super.key, this.title, this.sources = true, this.leading, this.actions = const [], this.header, this.onTitleTap, this.statusSource});
   @override
   Widget build(BuildContext context) {
     final header = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [?this.header, const KeywordChips()]);
-    return ValueListenableBuilder(
+    final view = ValueListenableBuilder(
         valueListenable: postLayout,
         builder: (_, l, _) => l == PostLayout.gallery
             ? GalleryScreen(key: const ValueKey('g'), title: title, sources: sources, leading: leading, actions: actions, header: header, onTitleTap: onTitleTap)
             : FeedScreen(key: const ValueKey('f'), title: title, sources: sources, leading: leading, actions: actions, header: header, onTitleTap: onTitleTap),
       );
+    final src = statusSource;
+    if (src == null) return view;
+    // Just under the top bar (title row plus the search and filter rows), clipped so it slides out from under it.
+    final top = MediaQuery.paddingOf(context).top + kToolbarHeight + SourceAndFilterBar(sources: sources).preferredSize.height;
+    return Stack(children: [
+      view,
+      Positioned(top: top, left: 0, right: 0, child: ClipRect(child: LoadStatusBar(src, key: ValueKey('bar-$src')))),
+    ]);
   }
 }
 

@@ -26,7 +26,7 @@ bool isFollowing(String source) => source.startsWith('fol:');
 String followingKey(int profile) => 'fol:$profile';
 int? followingProfile(String source) => isFollowing(source) ? int.tryParse(source.substring(4)) : null;
 
-/// Progress line for the status bar, e.g. "Checked 40 of 325 · ~9 min left".
+/// Progress line for the status bar, e.g. "Checking for newer posts: 40 of 325 · ~9 min left".
 final followingStatus = ValueNotifier<String?>(null);
 
 /// Following feed chips: 0 all, 1 posts in followed subreddits, 2 posts by followed users, 3 your top 30
@@ -214,6 +214,14 @@ class Following {
     var n = DateTime(t.year, t.month, t.day, h);
     if (n.isBefore(t)) n = DateTime(t.year, t.month, t.day + 1, h);
     return n;
+  }
+
+  /// A round's order: the 30 pages you look at most first, then the rest, each longest-unchecked first.
+  @visibleForTesting
+  static int roundOrder(Follow a, Follow b, int atA, int atB) {
+    final fa = _favs.contains(a.key), fb = _favs.contains(b.key);
+    if (fa != fb) return fa ? -1 : 1;
+    return atA.compareTo(atB);
   }
 
   static final _force = <String>{};
@@ -534,7 +542,7 @@ class Following {
               ? t - states[f]!.at >= freshFor.inMilliseconds
               : t >= dueAt(states[f]!, t, key: f.key))
           .toList()
-        ..sort((a, b) => states[a]!.at.compareTo(states[b]!.at));
+        ..sort((a, b) => roundOrder(a, b, states[a]!.at, states[b]!.at));
       _round[source] = stale;
       _logged.remove(source);
       PaceLog.marker('round_start', 'due=${stale.length};total=${follows.length};forced=$force;favs=${_favs.length};rest_min=${_otherRest.inMinutes}').ignore();
@@ -578,11 +586,11 @@ class Following {
       final fl = failed > 0 ? ' · $failed failed' : '';
       if (queue.isNotEmpty) {
         final mins = (queue.length * (gap.inMilliseconds + 1500) / 60000).ceil();
-        followingStatus.value = 'Checked $checked of $total$fl · ~$mins min left';
+        followingStatus.value = 'Checking for newer posts: $checked of $total$fl · ~$mins min left';
       } else if (fill != null && fill.isNotEmpty) {
         final pages = fillPagesLeft([for (final f in fill) (n: states[f]!.n, pages: filled[f.key] ?? 0)]);
         final mins = (pages * (gap.inMilliseconds + 1500) / 60000).ceil();
-        followingStatus.value = 'All $total checked$fl · filling back: ${fill.length} to go · up to ~$mins min';
+        followingStatus.value = 'All $total checked$fl · adding older posts: ${fill.length} to go · up to ~$mins min';
       } else {
         followingStatus.value = 'All $total checked$fl · scroll for older posts';
       }
@@ -763,7 +771,7 @@ class FollowingRefresher {
         }
       } catch (e) {
         // A failed batch ends this loop; the next refresh or scroll starts it again. Say so, rather than leave the
-        // last "Checked X of Y" up as if it were still going.
+        // last "Checking for newer posts: X of Y" up as if it were still going.
         if (gen == _gen) followingStatus.value = 'Update stopped (${Following.failReason(e)}) · pull down to retry';
       } finally {
         if (gen == _gen) _source = null;
