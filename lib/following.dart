@@ -483,6 +483,9 @@ class Following {
 
   static bool _busy(Object e) => RegExp(r'slow down|busy|rate|429|timed out|timeout', caseSensitive: false).hasMatch('$e');
   static final _retried = <String, Set<String>>{}; // source -> entries already retried this round
+  static final _lastTry = <String, Set<String>>{}; // source -> entries given their last, paused try this round
+  /// Wait before an entry's last try in a round, after it failed twice while the archive was busy. Test seam.
+  static Duration retryPause = const Duration(minutes: 2);
 
   static final _round = <String, List<Follow>>{}; // source -> entries still to refresh this round
   static final _checked = <String, (int, int, int)>{}; // source -> (checked, total, failed) this round
@@ -537,6 +540,7 @@ class Following {
       PaceLog.marker('round_start', 'due=${stale.length};total=${follows.length};forced=$force;favs=${_favs.length};rest_min=${_otherRest.inMinutes}').ignore();
       _checked[source] = (follows.length - stale.length, follows.length, 0);
       _retried[source] = {};
+      _lastTry[source] = {};
       _filled[source] = {};
     }
     final queue = _round[source]!;
@@ -619,9 +623,15 @@ class Following {
           await _save(source, f, s);
         } catch (_) {}
         // First failure: try this entry again at the end of the round (after a pause if the archive said
-        // to slow down). Second failure: count it and move on; the next round retries it.
+        // to slow down). Second failure while the archive is busy (slow-down, time-out): one last try after
+        // [retryPause], so a short busy spell doesn't leave it failed until the next round. Then count it and
+        // move on; the next round retries it.
         if (_retried.putIfAbsent(source, () => {}).add(f.key)) {
           queue.add(f); // the gap already grew if the archive said to slow down
+        } else if (_busy(e) && _lastTry.putIfAbsent(source, () => {}).add(f.key)) {
+          if (checking.value == f.key) checking.value = null;
+          await Future.delayed(retryPause);
+          return refreshOne(f);
         } else {
           failed++;
           checked++;
@@ -712,6 +722,7 @@ class Following {
     _slowUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _checked.clear();
     _retried.clear();
+    _lastTry.clear();
     _filled.clear();
     _filling.clear();
     _last = null;

@@ -310,6 +310,28 @@ void main() {
     expect(seen, matches(RegExp(r'filling back: \d+ to go · up to ~\d+ min$')));
   });
 
+  test('an entry that fails twice while the archive is busy gets one last try after a pause', () async {
+    Following.retryPause = Duration.zero;
+    addTearDown(() => Following.retryPause = const Duration(minutes: 2));
+    var busyFor = 2; // r/bb times out twice, then answers
+    Following.fetchPage = (f, {after, before, limit = 100}) {
+      if (f.label == 'r/bb' && busyFor-- > 0) throw Exception('Timeout. Maybe slow down a bit');
+      return fake.page(f, after: after, before: before, limit: limit);
+    };
+    Following.budget = 50;
+    await Following.fetchMore(src, fromStart: true, now: t0);
+    expect(followingStatus.value, startsWith('All 4 checked'));
+    expect(followingStatus.value, isNot(contains('failed')));
+    expect((await Following.statesOf(pid))['r/bb']!.err, isNull);
+
+    // Still busy on the last try: counted as failed, and no more tries this round.
+    Following.debugReset();
+    busyFor = 99;
+    await Following.fetchMore(src, fromStart: true, now: t0.add(const Duration(days: 30)));
+    expect(followingStatus.value, contains('1 failed'));
+    expect(busyFor, 99 - 3);
+  });
+
   test('opening a followed page counts as its check: new posts join the list, nothing new keeps the rest', () async {
     await FollowStore.setActive(pid);
     for (var i = 0; i < 20 && (i == 0 || Following.refreshing(src)); i++) {
