@@ -76,7 +76,7 @@ void main() {
   test('a refresh round goes through every entry in small batches, then pages back', () async {
     expect(await Following.fetchMore(src, now: t0), greaterThan(0));
     expect(fake.calls.length, 2, reason: 'budget of 2 requests per call');
-    expect(followingStatus.value, startsWith('Checked 2 of 4'));
+    expect(followingStatus.value, startsWith('Checking for newer posts: 2 of 4'));
     await Following.fetchMore(src, now: t0);
     expect(fake.calls.length, 4);
     expect(followingStatus.value, startsWith('All 4 checked'));
@@ -307,13 +307,13 @@ void main() {
     for (var i = 0; i < 20; i++) {
       await Following.fetchMore(src, fromStart: i == 0, now: t0);
       final st = followingStatus.value ?? '';
-      if (st.contains('filling back')) {
+      if (st.contains('adding older posts')) {
         seen = st;
         break;
       }
       if (!Following.refreshing(src)) break;
     }
-    expect(seen, matches(RegExp(r'filling back: \d+ to go · up to ~\d+ min$')));
+    expect(seen, matches(RegExp(r'adding older posts: \d+ to go · up to ~\d+ min$')));
   });
 
   test('an entry that fails twice while the archive is busy gets one last try after a pause', () async {

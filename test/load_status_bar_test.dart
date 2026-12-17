@@ -32,8 +32,8 @@ void main() {
     final now = DateTime.utc(2026, 12, 17, 12);
     final twoH = now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000;
     expect(loadStatusLine(following: false, busy: true, newer: 0, older: 0), 'Loading posts… · +0 newer · +0 older');
-    expect(loadStatusLine(following: true, busy: true, followingLine: 'Checked 246 of 319 · ~4 min left', newer: 3, older: 85),
-        'Checked 246 of 319 · ~4 min left · +3 newer · +85 older');
+    expect(loadStatusLine(following: true, busy: true, followingLine: 'Checking for newer posts: 246 of 319 · ~4 min left', newer: 3, older: 85),
+        'Checking for newer posts: 246 of 319 · ~4 min left · +3 newer · +85 older');
     expect(loadStatusLine(following: true, busy: false, newer: 3, older: 85, newest: twoH, now: now),
         'Done · +3 newer · +85 older · newest 2h ago');
     expect(loadStatusLine(following: false, busy: false, newer: 0, older: 12, newest: twoH, now: now), 'Done · +0 newer · +12 older',
