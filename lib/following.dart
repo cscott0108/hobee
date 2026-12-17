@@ -483,6 +483,9 @@ class Following {
 
   static bool _busy(Object e) => RegExp(r'slow down|busy|rate|429|timed out|timeout', caseSensitive: false).hasMatch('$e');
   static final _retried = <String, Set<String>>{}; // source -> entries already retried this round
+  static final _lastTry = <String, Set<String>>{}; // source -> entries given their last, paused try this round
+  /// Wait before an entry's last try in a round, after it failed twice while the archive was busy. Test seam.
+  static Duration retryPause = const Duration(minutes: 2);
 
   static final _round = <String, List<Follow>>{}; // source -> entries still to refresh this round
   static final _checked = <String, (int, int, int)>{}; // source -> (checked, total, failed) this round
@@ -537,6 +540,7 @@ class Following {
       PaceLog.marker('round_start', 'due=${stale.length};total=${follows.length};forced=$force;favs=${_favs.length};rest_min=${_otherRest.inMinutes}').ignore();
       _checked[source] = (follows.length - stale.length, follows.length, 0);
       _retried[source] = {};
+      _lastTry[source] = {};
       _filled[source] = {};
     }
     final queue = _round[source]!;
@@ -569,14 +573,16 @@ class Following {
         }).toList()
           ..sort((a, b) => states[b]!.oldest!.compareTo(states[a]!.oldest!));
 
-    void status([int? fillLeft]) {
+    void status([List<Follow>? fill]) {
       _checked[source] = (checked, total, failed);
       final fl = failed > 0 ? ' · $failed failed' : '';
       if (queue.isNotEmpty) {
         final mins = (queue.length * (gap.inMilliseconds + 1500) / 60000).ceil();
         followingStatus.value = 'Checked $checked of $total$fl · ~$mins min left';
-      } else if (fillLeft != null && fillLeft > 0) {
-        followingStatus.value = 'All $total checked$fl · filling back: $fillLeft to go';
+      } else if (fill != null && fill.isNotEmpty) {
+        final pages = fillPagesLeft([for (final f in fill) (n: states[f]!.n, pages: filled[f.key] ?? 0)]);
+        final mins = (pages * (gap.inMilliseconds + 1500) / 60000).ceil();
+        followingStatus.value = 'All $total checked$fl · filling back: ${fill.length} to go · up to ~$mins min';
       } else {
         followingStatus.value = 'All $total checked$fl · scroll for older posts';
       }
@@ -617,9 +623,15 @@ class Following {
           await _save(source, f, s);
         } catch (_) {}
         // First failure: try this entry again at the end of the round (after a pause if the archive said
-        // to slow down). Second failure: count it and move on; the next round retries it.
+        // to slow down). Second failure while the archive is busy (slow-down, time-out): one last try after
+        // [retryPause], so a short busy spell doesn't leave it failed until the next round. Then count it and
+        // move on; the next round retries it.
         if (_retried.putIfAbsent(source, () => {}).add(f.key)) {
           queue.add(f); // the gap already grew if the archive said to slow down
+        } else if (_busy(e) && _lastTry.putIfAbsent(source, () => {}).add(f.key)) {
+          if (checking.value == f.key) checking.value = null;
+          await Future.delayed(retryPause);
+          return refreshOne(f);
         } else {
           failed++;
           checked++;
@@ -670,10 +682,23 @@ class Following {
       PaceLog.marker('round_end', 'checked=$checked;total=$total;failed=$failed;gap_ms=${gap.inMilliseconds}').ignore();
     }
     _filling[source] = fill.isNotEmpty;
-    status(fill.length);
+    status(fill);
     final allDone = queue.isEmpty && follows.every((f) => states[f]!.done);
     await Db.setCursor(source, allDone ? null : 'more');
     return allDone && added == 0 ? -1 : added;
+  }
+
+  /// Most fill-back pages still to load this round: each entry stops at [fillPages] pages or [fillPosts]
+  /// posts (most reach their window sooner, so this is an upper bound).
+  @visibleForTesting
+  static int fillPagesLeft(Iterable<({int n, int pages})> entries) {
+    var left = 0;
+    for (final e in entries) {
+      final byPosts = ((fillPosts - e.n) / pageSize).ceil();
+      final byPages = fillPages - e.pages;
+      left += (byPosts < byPages ? byPosts : byPages).clamp(1, fillPages);
+    }
+    return left;
   }
 
   /// True while a refresh round still has entries to check or fill back (it keeps going on its own until done).
@@ -697,6 +722,7 @@ class Following {
     _slowUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _checked.clear();
     _retried.clear();
+    _lastTry.clear();
     _filled.clear();
     _filling.clear();
     _last = null;

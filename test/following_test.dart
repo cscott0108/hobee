@@ -67,6 +67,7 @@ void main() {
     Following.maxGap = Duration.zero;
     Following.gap = Duration.zero;
     Following.minRest = () => Duration.zero; // the learned rest alone; the floor has its own test
+    Following.retryPause = Duration.zero;
     Following.debugReset();
   });
 
@@ -272,6 +273,67 @@ void main() {
     expect(await BackgroundRefresh.run(), isTrue);
     expect(followingStatus.value, startsWith('All 4 checked'));
     expect(await posts(), greaterThan(0));
+  });
+
+  test('a background run refreshes the list chosen in Settings, not the one shown', () async {
+    Following.budget = 1;
+    final shown = await FollowStore.createProfile('Shown');
+    await FollowStore.add(shown, parseFollowList('r/bb').follows);
+    await FollowStore.setActive(shown);
+    BackgroundRefresh.listId.value = pid;
+    addTearDown(() => BackgroundRefresh.listId.value = null);
+    expect(await BackgroundRefresh.listToRefresh(), pid);
+    expect(await BackgroundRefresh.run(), isTrue);
+    expect(await posts(), greaterThan(0));
+    expect(await Db.load(followingKey(shown)), isEmpty, reason: 'the shown list is left to the app');
+    // A chosen list that was deleted: back to the one shown.
+    BackgroundRefresh.listId.value = 99999;
+    expect(await BackgroundRefresh.listToRefresh(), shown);
+  });
+
+  test('filling back shows the most time it can still take', () async {
+    Following.pageSize = 100;
+    expect(Following.fillPagesLeft([(n: 0, pages: 0), (n: 450, pages: 2), (n: 0, pages: 9)]), 5 + 1 + 1);
+    expect(Following.fillPagesLeft(const []), 0);
+
+    Following.pageSize = 3;
+    // Windows reaching back to 1970, so the fake posts are all inside them.
+    Following.subWindow = Following.userWindow = const Duration(days: 365 * 60);
+    addTearDown(() {
+      Following.subWindow = const Duration(days: 60);
+      Following.userWindow = const Duration(days: 180);
+    });
+    String? seen;
+    for (var i = 0; i < 20; i++) {
+      await Following.fetchMore(src, fromStart: i == 0, now: t0);
+      final st = followingStatus.value ?? '';
+      if (st.contains('filling back')) {
+        seen = st;
+        break;
+      }
+      if (!Following.refreshing(src)) break;
+    }
+    expect(seen, matches(RegExp(r'filling back: \d+ to go · up to ~\d+ min$')));
+  });
+
+  test('an entry that fails twice while the archive is busy gets one last try after a pause', () async {
+    var busyFor = 2; // r/bb times out twice, then answers
+    Following.fetchPage = (f, {after, before, limit = 100}) {
+      if (f.label == 'r/bb' && busyFor-- > 0) throw Exception('Timeout. Maybe slow down a bit');
+      return fake.page(f, after: after, before: before, limit: limit);
+    };
+    Following.budget = 50;
+    await Following.fetchMore(src, fromStart: true, now: t0);
+    expect(followingStatus.value, startsWith('All 4 checked'));
+    expect(followingStatus.value, isNot(contains('failed')));
+    expect((await Following.statesOf(pid))['r/bb']!.err, isNull);
+
+    // Still busy on the last try: counted as failed, and no more tries this round.
+    Following.debugReset();
+    busyFor = 99;
+    await Following.fetchMore(src, fromStart: true, now: t0.add(const Duration(days: 30)));
+    expect(followingStatus.value, contains('1 failed'));
+    expect(busyFor, 99 - 3);
   });
 
   test('opening a followed page counts as its check: new posts join the list, nothing new keeps the rest', () async {
