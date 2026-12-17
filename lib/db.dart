@@ -397,6 +397,12 @@ class Db {
 
   static Future<List<Post>> loadEverything() => _loadChunked('1=1', const [], onePerId: true);
 
+  /// Posts of [source] newer than [created] (epoch seconds): the ones that would sit above it at the top.
+  static Future<int> countNewer(String source, int created) async {
+    final d = await db;
+    return Sqflite.firstIntValue(await d.rawQuery('SELECT COUNT(*) FROM posts WHERE source=? AND created>?', [source, created])) ?? 0;
+  }
+
   static Future<int> count(String source) async {
     final d = await db;
     return Sqflite.firstIntValue(await d.rawQuery('SELECT COUNT(*) FROM posts WHERE source=?', [source])) ?? 0;
