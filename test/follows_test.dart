@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/db.dart';
 import 'package:hobee/follows.dart';
 import 'package:hobee/follows_ui.dart';
+import 'package:hobee/list_back.dart';
 import 'package:hobee/nav.dart';
 import 'package:hobee/sub_search.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -133,6 +134,23 @@ void main() {
       expect(find.text('go'), findsOneWidget, reason: 'screen closes after saving');
     });
 
+    test('remove entries also in another list: only this list changes; r/u_name matches u/name', () async {
+      final a = await FollowStore.createProfile('Dupes A');
+      final b = await FollowStore.createProfile('Dupes B');
+      await FollowStore.add(a, parseFollowList('r/sample_one r/Sample_Two r/sample_only_a u/sample_user r/u_sample_other').follows);
+      await FollowStore.add(b, parseFollowList('r/SAMPLE_ONE r/sample_two u/sample_other r/u_sample_user r/sample_only_b').follows);
+      // parseFollowList turns r/u_name into u/name; add the profile-space form directly to cover it too.
+      await FollowStore.add(a, const [Follow(FollowKind.sub, 'u_sample_third')]);
+      await FollowStore.add(b, const [Follow(FollowKind.user, 'sample_third')]);
+      final dupes = await FollowStore.alsoIn(a, b);
+      expect(dupes.map((f) => f.key).toSet(), {'r/sample_one', 'r/sample_two', 'u/sample_user', 'u/sample_other', 'r/u_sample_third'});
+      expect(await FollowStore.alsoIn(a, a), isEmpty, reason: 'a list against itself');
+      expect(await FollowStore.removeAll(a, dupes), 5);
+      expect((await FollowStore.follows(a)).map((f) => f.label), ['r/sample_only_a']);
+      expect((await FollowStore.follows(b)).length, 6, reason: 'the other list is not changed');
+      expect(await FollowStore.alsoIn(a, b), isEmpty);
+    });
+
     test('rename profile', () async {
       final main = (await FollowStore.profiles()).first.id;
       await FollowStore.renameProfile(main, 'Everything');
@@ -165,6 +183,47 @@ void main() {
       await t.tap(find.byKey(const Key('channel-r/pics')));
       await t.pumpAndSettle();
       expect(deepSource.value, subKey('pics'));
+    });
+
+    testWidgets('Back from a page opened from the list reopens the list where it was', (t) async {
+      final id = await t.runAsync(() async => (await FollowStore.profiles()).first.id);
+      ListSpot? reopened;
+      ListBack.reopen = (s) => reopened = s;
+      deepSource.value = 'fol:$id';
+      deepPrev.value = null;
+      deepReturn.value = null;
+      mainTab.value = 1;
+      await t.pumpWidget(MaterialApp(
+        home: Builder(builder: (c) => Scaffold(body: TextButton(onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => FollowsScreen(profile: id, initialSort: 'post'))), child: const Text('go')))),
+      ));
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      for (var i = 0; i < 50 && find.byKey(const Key('channel-u/spez')).evaluate().isEmpty; i++) {
+        await t.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+        await t.pump();
+      }
+      await t.tap(find.byKey(const Key('channel-u/spez')));
+      await t.pumpAndSettle();
+      expect(deepSource.value, 'deep:spez');
+
+      expect(ListBack.back(), isTrue);
+      await t.pump();
+      expect(deepSource.value, 'fol:$id', reason: 'the Following page under the list comes back');
+      expect(mainTab.value, 1);
+      expect(reopened?.profile, id, reason: 'and the list opens again on top of it');
+      expect(reopened?.sortBy, 'post', reason: 'sorted the same way');
+      expect(ListBack.back(), isFalse, reason: 'only once');
+    });
+
+    test('Back from somewhere else is not taken by the list', () {
+      ListBack.reset();
+      deepSource.value = 'fol:1';
+      mainTab.value = 1;
+      ListBack.leaving(1, 0, 'name', null);
+      deepSource.value = 'deep:sample_user';
+      ListBack.opened();
+      deepSource.value = 'deep:sample_other'; // went on to another page
+      expect(ListBack.back(), isFalse);
     });
   });
 }

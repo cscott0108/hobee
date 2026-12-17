@@ -18,6 +18,7 @@ import 'sub_search.dart';
 import 'sub_users.dart';
 import 'shared_link.dart';
 import 'viewer_back.dart';
+import 'list_back.dart';
 
 /// Deep Search tab: archive lookup of a user's older and deleted posts. Works without login.
 class DeepSearchScreen extends StatefulWidget {
@@ -103,6 +104,7 @@ class _DeepSearchScreenState extends State<DeepSearchScreen> {
   void _reset() {
     final s = deepSource.value;
     if (ViewerBack.back(backToSub: backToSub)) return; // opened from the viewer: back to that picture
+    if (ListBack.back()) return; // opened from the followed list: back to that list
     if (s != null && !isSubSearch(s) && backToSub()) return;
     if (backToPrev()) return; // the Following list (or results) the chips opened this from
     subView.value = 0;
@@ -185,6 +187,7 @@ class _DeepSearchScreenState extends State<DeepSearchScreen> {
           header: const Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [FollowingStatusBar(), FollowingKindChips()]),
           leading: IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Back', onPressed: _reset),
           actions: [
+            FollowingLoadRing(src),
             IconButton(
               key: const Key('following-list'),
               icon: const Icon(Icons.format_list_bulleted),

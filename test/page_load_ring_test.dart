@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/app_active.dart';
+import 'package:hobee/following.dart';
 import 'package:hobee/posts_view.dart';
 
 void main() {
@@ -40,5 +41,19 @@ void main() {
   test('a failed load still clears the ring', () async {
     await expectLater(PageLoad.run(() => Future<void>.error(Exception('x')), source: 'sr:sample_sub_two'), throwsException);
     expect(PageLoad.loading.value, isEmpty);
+  });
+
+  testWidgets('the Following page ring spins while its own round runs', (t) async {
+    await t.pumpWidget(const MaterialApp(home: Scaffold(body: Row(children: [FollowingLoadRing('fol:1')]))));
+    expect(find.byKey(const Key('following-loading')), findsNothing);
+    FollowingRefresher.active.value = 'fol:2';
+    await t.pump();
+    expect(find.byKey(const Key('following-loading')), findsNothing, reason: 'another list');
+    FollowingRefresher.active.value = 'fol:1';
+    await t.pump();
+    expect(find.byKey(const Key('following-loading')), findsOneWidget);
+    FollowingRefresher.stop();
+    await t.pump();
+    expect(find.byKey(const Key('following-loading')), findsNothing, reason: 'stopping clears it');
   });
 }
