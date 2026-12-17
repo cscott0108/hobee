@@ -2,6 +2,7 @@ import 'background.dart';
 import 'following.dart';
 import 'pace_ui.dart';
 import 'updater.dart';
+import 'follows.dart';
 import 'follows_ui.dart';
 import 'dedupe.dart';
 import 'masonry.dart';
@@ -175,6 +176,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     items: [for (final c in BackgroundRefresh.choices) DropdownMenuItem(value: c, child: Text(c < 60 ? 'Every $c min' : 'Every ${c ~/ 60} h'))],
                     onChanged: (v) => BackgroundRefresh.everyMinutes.value = v ?? 60,
                   ),
+                ),
+              ),
+              ListenableBuilder(
+                listenable: Listenable.merge([BackgroundRefresh.listId, FollowStore.version]),
+                builder: (_, _) => FutureBuilder(
+                  future: FollowStore.profiles(),
+                  builder: (_, s) {
+                    final ps = s.data ?? const <Profile>[];
+                    final id = BackgroundRefresh.listId.value;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.only(left: 72, right: 16),
+                      dense: true,
+                      title: const Text('List to refresh'),
+                      trailing: DropdownButton<int?>(
+                        key: const Key('bg-list'),
+                        value: ps.any((p) => p.id == id) ? id : null,
+                        items: [
+                          const DropdownMenuItem<int?>(value: null, child: Text('Shown in Following')),
+                          for (final p in ps) DropdownMenuItem<int?>(value: p.id, child: Text(p.name)),
+                        ],
+                        onChanged: (v) => BackgroundRefresh.listId.value = v,
+                      ),
+                    );
+                  },
                 ),
               ),
               FutureBuilder(

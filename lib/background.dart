@@ -32,6 +32,8 @@ class BackgroundRefresh {
   static final chargingOnly = ValueNotifier<bool>(false);
   static final everyMinutes = ValueNotifier<int>(60);
   static const choices = [30, 60, 120, 240];
+  /// The Following list background refresh keeps up to date; null: the one shown in Following.
+  static final listId = ValueNotifier<int?>(null);
 
   /// Longest a background run keeps fetching (WorkManager stops workers after about 10 minutes).
   static const maxRun = Duration(minutes: 8);
@@ -43,6 +45,14 @@ class BackgroundRefresh {
     chargingOnly.value = sp.getBool('bgCharging') ?? false;
     final m = sp.getInt('bgEvery') ?? 60;
     everyMinutes.value = choices.contains(m) ? m : 60;
+    listId.value = sp.getInt('bgList');
+  }
+
+  /// The list a background run refreshes: the chosen one while it still exists, else the one shown in Following.
+  static Future<int?> listToRefresh() async {
+    final chosen = listId.value;
+    if (chosen != null && (await FollowStore.profiles()).any((p) => p.id == chosen)) return chosen;
+    return FollowStore.active.value;
   }
 
   /// The last background run, for Settings: when, how long, entries checked, new posts, or why it didn't run.
@@ -74,6 +84,7 @@ class BackgroundRefresh {
       n.addListener(() => sp.setBool(k, n.value).then((_) => schedule()));
     }
     everyMinutes.addListener(() => sp.setInt('bgEvery', everyMinutes.value).then((_) => schedule()));
+    listId.addListener(() => listId.value == null ? sp.remove('bgList') : sp.setInt('bgList', listId.value!));
     await Workmanager().initialize(backgroundDispatcher);
     await schedule();
   }
@@ -142,7 +153,7 @@ class BackgroundRefresh {
     return true;
   }
 
-  /// One background pass: continue (or start) the active profile's refresh round for up to [maxRun].
+  /// One background pass: continue (or start) the chosen list's refresh round for up to [maxRun].
   static Future<bool> run({DateTime Function() now = DateTime.now}) async {
     final sp = await SharedPreferences.getInstance();
     await sp.reload();
@@ -154,7 +165,7 @@ class BackgroundRefresh {
     await sp.setInt(runningKey, start.millisecondsSinceEpoch);
     try {
       await FollowStore.load();
-      final pid = FollowStore.active.value;
+      final pid = await listToRefresh();
       if (pid == null) return true;
       final src = followingKey(pid);
       final end = start.add(maxRun);

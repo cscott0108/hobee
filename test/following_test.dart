@@ -274,6 +274,22 @@ void main() {
     expect(await posts(), greaterThan(0));
   });
 
+  test('a background run refreshes the list chosen in Settings, not the one shown', () async {
+    Following.budget = 1;
+    final shown = await FollowStore.createProfile('Shown');
+    await FollowStore.add(shown, parseFollowList('r/bb').follows);
+    await FollowStore.setActive(shown);
+    BackgroundRefresh.listId.value = pid;
+    addTearDown(() => BackgroundRefresh.listId.value = null);
+    expect(await BackgroundRefresh.listToRefresh(), pid);
+    expect(await BackgroundRefresh.run(), isTrue);
+    expect(await posts(), greaterThan(0));
+    expect(await Db.load(followingKey(shown)), isEmpty, reason: 'the shown list is left to the app');
+    // A chosen list that was deleted: back to the one shown.
+    BackgroundRefresh.listId.value = 99999;
+    expect(await BackgroundRefresh.listToRefresh(), shown);
+  });
+
   test('opening a followed page counts as its check: new posts join the list, nothing new keeps the rest', () async {
     await FollowStore.setActive(pid);
     for (var i = 0; i < 20 && (i == 0 || Following.refreshing(src)); i++) {
