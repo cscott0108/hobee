@@ -197,7 +197,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   // Older posts saved meanwhile (filling back) take their date's place further down and aren't counted.
   // Back at the top (or the pill), they all go in at once.
   Set<String>? _keep;
-  int _keepOldest = 0, _keepNewest = 0, _waiting = 0;
+  int _keepOldest = 0, _keepNewest = 0, _waiting = 0, _waitingNewest = 0;
   // 'Hide gone images' as it was when you scrolled away (tiles found gone meanwhile leave at the top).
   Set<String>? _goneSnap;
   bool _goneHeld = false;
@@ -518,8 +518,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Future<void> _countWaiting() async {
     final src = effectiveSource();
     final w = await Db.countNewer(src, _keepNewest);
+    final nw = w > 0 ? await Db.newest(src) : 0;
     if (!mounted || src != effectiveSource() || _keep == null) return;
-    if (w != _waiting) setState(() => _waiting = w);
+    if (w != _waiting || nw != _waitingNewest) {
+      setState(() {
+        _waiting = w;
+        _waitingNewest = nw;
+      });
+    }
   }
 
   /// Scrolled more than half a screen down, or back: the pill and the holds follow. At the very top, whatever
@@ -1079,7 +1085,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
           Positioned(
             right: 14,
             bottom: MediaQuery.paddingOf(context).bottom + 14,
-            child: TopPill(waiting: _waiting, onTap: _toTop),
+            child: TopPill(waiting: _waiting, newest: _waitingNewest, onTap: _toTop),
           ),
       ]),
     );
@@ -1090,11 +1096,20 @@ class _GalleryScreenState extends State<GalleryScreen> {
 @visibleForTesting
 int newAtTop(Iterable<Post> loaded, int newest) => loaded.where((p) => p.created > newest).length;
 
+/// "3 new posts · newest 2h": how many wait at the top, and how fresh the newest is (the archive runs hours behind).
+@visibleForTesting
+String pillText(int waiting, int newest, {DateTime? now}) {
+  final a = newest > 0 ? shortAge(newest, now: now) : '';
+  return '$waiting new post${waiting == 1 ? '' : 's'}${a.isEmpty ? '' : ' · newest ${a == 'now' ? 'just now' : a}'}';
+}
+
 /// Floating over a scrolled-down grid: an up arrow back to the top, or "12 new posts" once new ones wait there.
 class TopPill extends StatelessWidget {
   final int waiting;
+  /// The newest waiting post's created_utc (seconds), for "· newest 2h"; 0: not shown.
+  final int newest;
   final VoidCallback onTap;
-  const TopPill({super.key, required this.waiting, required this.onTap});
+  const TopPill({super.key, required this.waiting, this.newest = 0, required this.onTap});
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -1112,7 +1127,7 @@ class TopPill extends StatelessWidget {
             Icon(Icons.arrow_upward_rounded, size: 20, color: waiting > 0 ? cs.onPrimary : cs.onSurface),
             if (waiting > 0) ...[
               const SizedBox(width: 6),
-              Text('$waiting new post${waiting == 1 ? '' : 's'}', style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w600)),
+              Text(pillText(waiting, newest), style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w600)),
             ],
           ]),
         ),
