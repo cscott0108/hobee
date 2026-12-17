@@ -569,14 +569,16 @@ class Following {
         }).toList()
           ..sort((a, b) => states[b]!.oldest!.compareTo(states[a]!.oldest!));
 
-    void status([int? fillLeft]) {
+    void status([List<Follow>? fill]) {
       _checked[source] = (checked, total, failed);
       final fl = failed > 0 ? ' · $failed failed' : '';
       if (queue.isNotEmpty) {
         final mins = (queue.length * (gap.inMilliseconds + 1500) / 60000).ceil();
         followingStatus.value = 'Checked $checked of $total$fl · ~$mins min left';
-      } else if (fillLeft != null && fillLeft > 0) {
-        followingStatus.value = 'All $total checked$fl · filling back: $fillLeft to go';
+      } else if (fill != null && fill.isNotEmpty) {
+        final pages = fillPagesLeft([for (final f in fill) (n: states[f]!.n, pages: filled[f.key] ?? 0)]);
+        final mins = (pages * (gap.inMilliseconds + 1500) / 60000).ceil();
+        followingStatus.value = 'All $total checked$fl · filling back: ${fill.length} to go · up to ~$mins min';
       } else {
         followingStatus.value = 'All $total checked$fl · scroll for older posts';
       }
@@ -670,10 +672,23 @@ class Following {
       PaceLog.marker('round_end', 'checked=$checked;total=$total;failed=$failed;gap_ms=${gap.inMilliseconds}').ignore();
     }
     _filling[source] = fill.isNotEmpty;
-    status(fill.length);
+    status(fill);
     final allDone = queue.isEmpty && follows.every((f) => states[f]!.done);
     await Db.setCursor(source, allDone ? null : 'more');
     return allDone && added == 0 ? -1 : added;
+  }
+
+  /// Most fill-back pages still to load this round: each entry stops at [fillPages] pages or [fillPosts]
+  /// posts (most reach their window sooner, so this is an upper bound).
+  @visibleForTesting
+  static int fillPagesLeft(Iterable<({int n, int pages})> entries) {
+    var left = 0;
+    for (final e in entries) {
+      final byPosts = ((fillPosts - e.n) / pageSize).ceil();
+      final byPages = fillPages - e.pages;
+      left += (byPosts < byPages ? byPosts : byPages).clamp(1, fillPages);
+    }
+    return left;
   }
 
   /// True while a refresh round still has entries to check or fill back (it keeps going on its own until done).

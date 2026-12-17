@@ -290,6 +290,26 @@ void main() {
     expect(await BackgroundRefresh.listToRefresh(), shown);
   });
 
+  test('filling back shows the most time it can still take', () async {
+    Following.pageSize = 100;
+    expect(Following.fillPagesLeft([(n: 0, pages: 0), (n: 450, pages: 2), (n: 0, pages: 9)]), 5 + 1 + 1);
+    expect(Following.fillPagesLeft(const []), 0);
+
+    Following.pageSize = 3;
+    final now = DateTime.fromMillisecondsSinceEpoch(200 * 1000); // the fake posts are all inside the window
+    String? seen;
+    for (var i = 0; i < 20; i++) {
+      await Following.fetchMore(src, fromStart: i == 0, now: now);
+      final st = followingStatus.value ?? '';
+      if (st.contains('filling back')) {
+        seen = st;
+        break;
+      }
+      if (!Following.refreshing(src)) break;
+    }
+    expect(seen, matches(RegExp(r'filling back: \d+ to go · up to ~\d+ min$')));
+  });
+
   test('opening a followed page counts as its check: new posts join the list, nothing new keeps the rest', () async {
     await FollowStore.setActive(pid);
     for (var i = 0; i < 20 && (i == 0 || Following.refreshing(src)); i++) {
