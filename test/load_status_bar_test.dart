@@ -97,6 +97,7 @@ void main() {
     expect(st.shown, isTrue);
 
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+    await t.pump(); // the slide-up starts on this frame
     await t.pump(const Duration(milliseconds: 300));
     expect(st.shown, isFalse);
     expect(st.extent, 0, reason: 'slides back up a moment after the load ends');
