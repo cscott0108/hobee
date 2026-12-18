@@ -1,3 +1,4 @@
+import 'load_status_bar.dart';
 import 'dedupe.dart';
 import 'masonry.dart';
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
@@ -705,15 +706,27 @@ class FilterBar extends StatelessWidget {
 /// AppBar bottom combining source tabs and filter row.
 class SourceAndFilterBar extends StatelessWidget implements PreferredSizeWidget {
   final bool sources;
-  const SourceAndFilterBar({super.key, this.sources = true});
+  /// The page's loading bar, dropping down above the search row while it loads (the bar grows with it).
+  final LoadStatus? status;
+  const SourceAndFilterBar({super.key, this.sources = true, this.status});
   @override
-  Size get preferredSize => Size.fromHeight(sources ? 140 : 92);
+  Size get preferredSize => Size.fromHeight((sources ? 140 : 92) + (status?.extent ?? 0));
   @override
   Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
         // Fixed-height bar: cap huge system font sizes so chips and the search field are never cut off.
         maxScaleFactor: 1.15,
         child: ClipRect(
           child: Column(children: [
+            if (status case final st? when st.extent > 0)
+              SizedBox(
+                height: st.extent,
+                child: ClipRect(
+                    child: OverflowBox(
+                        alignment: Alignment.bottomCenter,
+                        minHeight: LoadStatus.height,
+                        maxHeight: LoadStatus.height,
+                        child: LoadStatusLine(st))),
+              ),
             if (sources) const SizedBox(height: 48, child: SourceBar()),
             const SizedBox(height: 92, child: FilterBar()),
           ]),

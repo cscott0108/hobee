@@ -14,7 +14,7 @@ class PostsView extends StatelessWidget {
   final List<Widget> actions;
   final Widget? header;
   final VoidCallback? onTitleTap;
-  /// The source whose loading shows as a status line under the top bar's title (null: no line).
+  /// The source whose loading shows in a bar that drops down above the search row (null: no bar).
   final String? statusSource;
   const PostsView(
       {super.key, this.title, this.sources = true, this.leading, this.actions = const [], this.header, this.onTitleTap, this.statusSource});
