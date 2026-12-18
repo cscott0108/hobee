@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/app_active.dart';
 import 'package:hobee/db.dart';
+import 'package:hobee/filters.dart';
 import 'package:hobee/gallery.dart';
 import 'package:hobee/load_status_bar.dart';
 import 'package:hobee/models.dart';
@@ -59,17 +60,17 @@ void main() {
   });
 
   testWidgets('the bar drops down while its page loads, counts what came in, then hides', (t) async {
-    LoadStatusBar.linger = const Duration(milliseconds: 60);
-    LoadStatusBar.every = const Duration(milliseconds: 20);
+    LoadStatus.linger = const Duration(milliseconds: 60);
+    LoadStatus.every = const Duration(milliseconds: 20);
     addTearDown(() {
-      LoadStatusBar.linger = const Duration(seconds: 5);
-      LoadStatusBar.every = const Duration(seconds: 2);
+      LoadStatus.linger = const Duration(seconds: 5);
+      LoadStatus.every = const Duration(seconds: 2);
     });
     await t.runAsync(() => Db.savePosts(src, [post('a', 100)]));
-    await t.pumpWidget(const MaterialApp(home: Scaffold(body: LoadStatusBar(src))));
-    double opacity() => t.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity;
-    String text() => t.widget<Text>(find.byKey(const Key('load-status'))).data!;
-    expect(opacity(), 0, reason: 'hidden until something loads');
+    final st = LoadStatus(src);
+    addTearDown(st.dispose);
+    expect(st.extent, 0, reason: 'hidden until something loads');
+    expect(const SourceAndFilterBar(sources: false).preferredSize.height, SourceAndFilterBar(sources: false, status: st).preferredSize.height);
 
     final done = Completer<void>();
     late Future<void> run;
@@ -79,45 +80,53 @@ void main() {
       await Db.savePosts(src, [post('b', 200), post('c', 50)]); // one above the top, one below
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    await t.pump();
-    expect(opacity(), 1);
-    expect(text(), 'Loading posts… · +1 newer · +1 older');
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(milliseconds: 300));
+    expect(st.extent, LoadStatus.height);
+    expect(SourceAndFilterBar(sources: false, status: st).preferredSize.height,
+        const SourceAndFilterBar(sources: false).preferredSize.height + LoadStatus.height,
+        reason: 'the top bar grows by the bar, so nothing is covered');
+    expect(st.text, 'Loading posts… · +1 newer · +1 older');
 
     await t.runAsync(() async {
       done.complete();
       await run;
       await Future<void>.delayed(const Duration(milliseconds: 30));
     });
-    await t.pump();
-    expect(text(), startsWith('Done · +1 newer · +1 older'));
-    expect(opacity(), 1);
+    expect(st.text, startsWith('Done · +1 newer · +1 older'));
+    expect(st.shown, isTrue);
 
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
-    await t.pumpAndSettle();
-    expect(opacity(), 0, reason: 'hides a moment after the load ends');
-    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(milliseconds: 300));
+    expect(st.shown, isFalse);
+    expect(st.extent, 0, reason: 'slides back up a moment after the load ends');
   });
 
-  testWidgets('in the top bar the line sits under the title and fits the bar', (t) async {
-    LoadStatusBar.every = const Duration(milliseconds: 20);
-    addTearDown(() => LoadStatusBar.every = const Duration(seconds: 2));
+  testWidgets('the bar sits between the title row and the search row', (t) async {
+    LoadStatus.every = const Duration(milliseconds: 20);
+    addTearDown(() => LoadStatus.every = const Duration(seconds: 2));
+    final st = LoadStatus(src);
+    addTearDown(st.dispose);
     await t.pumpWidget(MaterialApp(
-        home: Scaffold(
-            appBar: AppBar(
-                title: const LoadStatusBar(src, title: Text('Following')),
-                actions: [for (var i = 0; i < 4; i++) IconButton(onPressed: () {}, icon: const Icon(Icons.star))]))));
+        home: ListenableBuilder(
+            listenable: st,
+            builder: (_, _) => Scaffold(
+                appBar: AppBar(title: const Text('Following'), bottom: SourceAndFilterBar(sources: false, status: st)),
+                body: const SizedBox()))));
+    final searchTop0 = t.getRect(find.byType(TextField)).top;
     final done = Completer<void>();
     late Future<void> run;
     await t.runAsync(() async {
       run = PageLoad.run(() => done.future, source: src);
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    await t.pumpAndSettle();
-    expect(find.text('Following'), findsOneWidget);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
     final line = t.getRect(find.byKey(const Key('load-status')));
-    expect(line.top, greaterThanOrEqualTo(t.getRect(find.text('Following')).bottom - 0.5), reason: 'under the title');
-    expect(line.bottom, lessThanOrEqualTo(t.getRect(find.byType(AppBar)).bottom + 0.5), reason: 'inside the bar');
-    expect(t.takeException(), isNull, reason: 'no overflow');
+    expect(line.top, greaterThanOrEqualTo(t.getRect(find.text('Following')).bottom), reason: 'under the title row');
+    expect(line.bottom, lessThanOrEqualTo(t.getRect(find.byType(TextField)).top), reason: 'above the search row');
+    expect(t.getRect(find.byType(TextField)).top, closeTo(searchTop0 + LoadStatus.height, 0.5), reason: 'the search row moves down');
+    expect(t.takeException(), isNull);
     await t.runAsync(() async {
       done.complete();
       await run;

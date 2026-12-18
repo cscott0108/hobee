@@ -27,7 +27,7 @@ class FeedScreen extends StatefulWidget {
   final List<Widget> actions;
   final Widget? header;
   final VoidCallback? onTitleTap;
-  /// Shows this source's loading as a status line under the title (see [LoadStatusBar]).
+  /// Shows this source's loading in a bar that drops down above the search row (see [LoadStatus]).
   final String? statusSource;
   const FeedScreen({super.key, this.title, this.sources = true, this.leading, this.actions = const [], this.header, this.onTitleTap, this.statusSource});
   @override
@@ -35,10 +35,18 @@ class FeedScreen extends StatefulWidget {
 }
 
 class _FeedScreenState extends State<FeedScreen> {
-  Widget _title() {
-    final t = TitleButton(widget.title ?? 'Hobees', onTap: widget.onTitleTap);
+  LoadStatus? _status;
+
+  void _makeStatus() {
+    _status?.dispose();
     final src = widget.statusSource;
-    return src == null ? t : LoadStatusBar(src, key: ValueKey('status-$src'), title: t);
+    _status = src == null ? null : LoadStatus(src);
+  }
+
+  @override
+  void didUpdateWidget(covariant FeedScreen old) {
+    super.didUpdateWidget(old);
+    if (old.statusSource != widget.statusSource) _makeStatus();
   }
 
   final sc = ScrollController();
@@ -84,6 +92,7 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   void initState() {
     super.initState();
+    _makeStatus();
     currentSource.addListener(_load);
     subSort.addListener(_load);
     viewFilters.addListener(_applySoon);
@@ -99,6 +108,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   void dispose() {
+    _status?.dispose();
     currentSource.removeListener(_load);
     subSort.removeListener(_load);
     viewFilters.removeListener(_applySoon);
@@ -181,13 +191,14 @@ class _FeedScreenState extends State<FeedScreen> {
     final cs = Theme.of(context).colorScheme;
     final deep = isDeep(effectiveSource());
     final pad = bodyPadding(context, h: 0, v: 4);
-    return Scaffold(
+    // Rebuilt as the loading bar drops down, so the top bar and the list's top padding grow with it.
+    return ListenableBuilder(listenable: Listenable.merge([_status]), builder: (_, _) => Scaffold(
       extendBodyBehindAppBar: true,
       extendBody: true,
       backgroundColor: Colors.transparent,
       appBar: AppBar(flexibleSpace: const GlassBar(), 
         leading: widget.leading,
-        title: _title(),
+        title: TitleButton(widget.title ?? 'Hobees', onTap: widget.onTitleTap),
         actions: [
           ...widget.actions,
           const GalleryButton(),
@@ -205,7 +216,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 }),
           ),
         ],
-        bottom: SourceAndFilterBar(sources: widget.sources),
+        bottom: SourceAndFilterBar(sources: widget.sources, status: _status),
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
@@ -315,7 +326,7 @@ class _FeedScreenState extends State<FeedScreen> {
           },
         ),
       ),
-    );
+    ));
   }
 
   Widget _compact(Post p, int i, ColorScheme cs) {
