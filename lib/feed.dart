@@ -13,6 +13,7 @@ import 'db.dart';
 import 'dedupe.dart';
 import 'filters.dart';
 import 'find_ui.dart';
+import 'load_status_bar.dart';
 import 'models.dart';
 import 'source_bar.dart';
 import 'viewer.dart';
@@ -26,12 +27,20 @@ class FeedScreen extends StatefulWidget {
   final List<Widget> actions;
   final Widget? header;
   final VoidCallback? onTitleTap;
-  const FeedScreen({super.key, this.title, this.sources = true, this.leading, this.actions = const [], this.header, this.onTitleTap});
+  /// Shows this source's loading as a status line under the title (see [LoadStatusBar]).
+  final String? statusSource;
+  const FeedScreen({super.key, this.title, this.sources = true, this.leading, this.actions = const [], this.header, this.onTitleTap, this.statusSource});
   @override
   State<FeedScreen> createState() => _FeedScreenState();
 }
 
 class _FeedScreenState extends State<FeedScreen> {
+  Widget _title() {
+    final t = TitleButton(widget.title ?? 'Hobees', onTap: widget.onTitleTap);
+    final src = widget.statusSource;
+    return src == null ? t : LoadStatusBar(src, key: ValueKey('status-$src'), title: t);
+  }
+
   final sc = ScrollController();
   final pc = PageController();
 
@@ -178,7 +187,7 @@ class _FeedScreenState extends State<FeedScreen> {
       backgroundColor: Colors.transparent,
       appBar: AppBar(flexibleSpace: const GlassBar(), 
         leading: widget.leading,
-        title: TitleButton(widget.title ?? 'Hobees', onTap: widget.onTitleTap),
+        title: _title(),
         actions: [
           ...widget.actions,
           const GalleryButton(),

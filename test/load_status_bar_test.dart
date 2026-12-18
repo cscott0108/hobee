@@ -42,6 +42,15 @@ void main() {
         startsWith('Update stopped'));
   });
 
+  test('the top bar gets a shorter line', () {
+    expect(compactStatus('Checking for newer posts: 246 of 319 · 2 failed · ~4 min left · +3 newer · +85 older'),
+        'Checking 246/319 · 2 failed · ~4 min · +3 newer · +85 older');
+    expect(compactStatus('All 319 checked · 2 failed · adding older posts: 108 to go · up to ~25 min · +0 newer · +9 older'),
+        'Adding older: 108 to go · 2 failed · ≤25 min · +0 newer · +9 older');
+    expect(compactStatus('All 319 checked · adding older posts: 7 to go · up to ~2 min'), 'Adding older: 7 to go · ≤2 min');
+    expect(compactStatus('Done · +1 newer · +0 older'), 'Done · +1 newer · +0 older');
+  });
+
   test('the new posts pill says how fresh the newest one is', () {
     final now = DateTime.utc(2026, 12, 17, 12);
     final twoH = now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000;
@@ -86,6 +95,33 @@ void main() {
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
     await t.pumpAndSettle();
     expect(opacity(), 0, reason: 'hides a moment after the load ends');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('in the top bar the line sits under the title and fits the bar', (t) async {
+    LoadStatusBar.every = const Duration(milliseconds: 20);
+    addTearDown(() => LoadStatusBar.every = const Duration(seconds: 2));
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            appBar: AppBar(
+                title: const LoadStatusBar(src, title: Text('Following')),
+                actions: [for (var i = 0; i < 4; i++) IconButton(onPressed: () {}, icon: const Icon(Icons.star))]))));
+    final done = Completer<void>();
+    late Future<void> run;
+    await t.runAsync(() async {
+      run = PageLoad.run(() => done.future, source: src);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Following'), findsOneWidget);
+    final line = t.getRect(find.byKey(const Key('load-status')));
+    expect(line.top, greaterThanOrEqualTo(t.getRect(find.text('Following')).bottom - 0.5), reason: 'under the title');
+    expect(line.bottom, lessThanOrEqualTo(t.getRect(find.byType(AppBar)).bottom + 0.5), reason: 'inside the bar');
+    expect(t.takeException(), isNull, reason: 'no overflow');
+    await t.runAsync(() async {
+      done.complete();
+      await run;
+    });
     await t.pumpWidget(const SizedBox());
   });
 }
