@@ -25,6 +25,7 @@ import 'sub_search.dart';
 import 'sub_users.dart';
 import 'viewed.dart';
 import 'find_ui.dart';
+import 'load_status_bar.dart';
 import 'models.dart';
 import 'removed_media.dart';
 import 'source_bar.dart';
@@ -49,12 +50,20 @@ class GalleryScreen extends StatefulWidget {
   final List<Widget> actions;
   final Widget? header;
   final VoidCallback? onTitleTap;
-  const GalleryScreen({super.key, this.title, this.sources = true, this.leading, this.actions = const [], this.header, this.onTitleTap});
+  /// Shows this source's loading as a status line under the title (see [LoadStatusBar]).
+  final String? statusSource;
+  const GalleryScreen({super.key, this.title, this.sources = true, this.leading, this.actions = const [], this.header, this.onTitleTap, this.statusSource});
   @override
   State<GalleryScreen> createState() => _GalleryScreenState();
 }
 
 class _GalleryScreenState extends State<GalleryScreen> {
+  Widget _title() {
+    final t = TitleButton(widget.title ?? 'Hobees', onTap: widget.onTitleTap);
+    final src = widget.statusSource;
+    return src == null ? t : LoadStatusBar(src, key: ValueKey('status-$src'), title: t);
+  }
+
   final sc = ScrollController();
   List<Entry> entries = [];
   List<_Section> sections = [];
@@ -897,7 +906,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
           slivers: [
             SliverAppBar(pinned: true, flexibleSpace: const GlassBar(), 
         leading: widget.leading,
-        title: TitleButton(widget.title ?? 'Hobees', onTap: widget.onTitleTap),
+        title: _title(),
         actions: [
           ...widget.actions,
           const GalleryButton(),

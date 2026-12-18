@@ -5,12 +5,15 @@ import 'app_active.dart' show PageLoad;
 import 'db.dart';
 import 'following.dart';
 
-/// The drop-down line under a page's top bar while it loads: what it's doing, and how many posts this update
-/// found newer than the top of the page (they go to the top; the "new posts" pill counts them) and older (they
-/// slot in further down). Hides a few seconds after the load ends.
+/// A page's top-bar title with a small status line under it while the page loads: what it's doing, and how many
+/// posts this update found newer than the top of the page (they go to the top; the "new posts" pill counts them)
+/// and older (they slot in further down). The line hides a few seconds after the load ends; tap it for the full
+/// text.
 class LoadStatusBar extends StatefulWidget {
   final String source;
-  const LoadStatusBar(this.source, {super.key});
+  /// The page title shown above the status line (smaller while the line shows).
+  final Widget? title;
+  const LoadStatusBar(this.source, {super.key, this.title});
 
   /// How long "Done · …" stays up. Test seam.
   @visibleForTesting
@@ -41,6 +44,16 @@ String loadStatusLine({
   final age = newer > 0 && newest > 0 ? shortAge(newest, now: now) : '';
   return 'Done · $counts${age.isEmpty ? '' : ' · newest ${age == 'now' ? 'just now' : '$age ago'}'}';
 }
+
+/// [line] shortened to fit the top bar, e.g. "Checking for newer posts: 246 of 319 · ~4 min left" →
+/// "Checking 246/319 · ~4 min".
+@visibleForTesting
+String compactStatus(String line) => line
+    .replaceAllMapped(RegExp(r'Checking for newer posts: (\d+) of (\d+)'), (m) => 'Checking ${m[1]}/${m[2]}')
+    .replaceAllMapped(RegExp(r'All \d+ checked( · \d+ failed)? · adding older posts: (\d+) to go'),
+        (m) => 'Adding older: ${m[2]} to go${m[1] ?? ''}')
+    .replaceAll(' min left', ' min')
+    .replaceAll(' · up to ~', ' · ≤');
 
 class _LoadStatusBarState extends State<LoadStatusBar> {
   bool _busy = false, _shown = false;
@@ -121,26 +134,42 @@ class _LoadStatusBarState extends State<LoadStatusBar> {
     final cs = Theme.of(context).colorScheme;
     final text = loadStatusLine(
         following: _following, busy: _busy, followingLine: followingStatus.value, newer: _newer, older: _older, newest: _newest);
-    return IgnorePointer(
+    final line = GestureDetector(
+      onTap: () => ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(text))),
+      child: Text(compactStatus(text),
+          key: const Key('load-status'),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 11, height: 1.15, fontWeight: FontWeight.normal)),
+    );
+    final status = IgnorePointer(
       ignoring: !_shown,
-      child: AnimatedSlide(
-        offset: _shown ? Offset.zero : const Offset(0, -1),
+      child: AnimatedOpacity(
+        opacity: _shown ? 1 : 0,
         duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-        child: AnimatedOpacity(
-          opacity: _shown ? 1 : 0,
+        child: AnimatedSize(
           duration: const Duration(milliseconds: 220),
-          child: Material(
-            color: cs.surfaceContainerHigh.withValues(alpha: 0.94),
-            elevation: 2,
-            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 7),
-              child: Text(text, key: const Key('load-status'), style: TextStyle(color: cs.onSurface, fontSize: 12.5)),
-            ),
-          ),
+          curve: Curves.easeOut,
+          alignment: Alignment.topLeft,
+          child: _shown ? line : const SizedBox(width: double.infinity),
         ),
       ),
+    );
+    final title = widget.title;
+    if (title == null) return status;
+    // The title shrinks a little while the line shows so both fit in the bar's height.
+    return ClipRect(
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        AnimatedDefaultTextStyle(
+          style: DefaultTextStyle.of(context).style.copyWith(fontSize: _shown ? 16 : null, height: _shown ? 1.15 : null),
+          duration: const Duration(milliseconds: 220),
+          child: title,
+        ),
+        // Flexible: with large system fonts the line gets clipped rather than overflowing the bar.
+        Flexible(child: status),
+      ]),
     );
   }
 }
