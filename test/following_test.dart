@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hobee/archive_lag.dart';
 import 'package:hobee/background.dart';
 import 'package:hobee/db.dart';
 import 'package:hobee/following.dart';
 import 'package:hobee/follows.dart';
 import 'package:hobee/models.dart';
+import 'package:hobee/public_sources.dart' show RedlibConfig;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -521,5 +523,50 @@ void main() {
     Following.minRest = () => const Duration(hours: 4);
     expect(Following.recheckAfter(busy, now), const Duration(hours: 4));
     Following.minRest = () => Duration.zero;
+  });
+
+  group('mirror fallback', () {
+    tearDown(() {
+      ArchiveLag.reset();
+      Following.mirrorGap = const Duration(seconds: 5);
+    });
+
+    test('only while the archive is behind, Redlib is on, and not again within 30 minutes', () {
+      expect(Following.mirrorWanted(src, now: t0), isFalse, reason: 'archive delay unknown');
+      ArchiveLag.behind.value = const Duration(hours: 1);
+      expect(Following.mirrorWanted(src, now: t0), isFalse, reason: 'an hour behind is normal');
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      expect(Following.mirrorWanted(src, now: t0), isTrue);
+      RedlibConfig.enabled.value = false;
+      expect(Following.mirrorWanted(src, now: t0), isFalse);
+      RedlibConfig.enabled.value = true;
+    });
+
+    test('asks the top pages one at a time, saves their newest posts, and gives up after 3 refusals', () async {
+      Following.mirrorGap = Duration.zero;
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      final asked = <String>[];
+      Following.mirrorPage = (f) async {
+        asked.add(f.label);
+        return [
+          {'id': 'm_${f.name}', 'title': 't', 'subreddit': f.kind == FollowKind.sub ? f.name : 'any', 'author': f.kind == FollowKind.user ? f.name : 'a',
+            'permalink': '/r/x/comments/m_${f.name}/', 'created_utc': 500, 'url': 'https://i.redd.it/m${f.name}.jpg', 'post_hint': 'image'}
+        ];
+      };
+      final n = await Following.mirrorTop(src, now: t0);
+      expect(asked.length, 4, reason: 'every entry of a small list counts as top');
+      expect(n, 4);
+      expect((await Db.load(src)).where((p) => p.id.startsWith('m_')).length, 4);
+      expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 10))), isFalse, reason: 'just asked');
+
+      asked.clear();
+      Following.mirrorPage = (f) async {
+        asked.add(f.label);
+        throw Exception('refused');
+      };
+      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 1)));
+      expect(asked.length, Following.mirrorGiveUp);
+      expect(followingStatus.value, contains('refused'));
+    });
   });
 }
