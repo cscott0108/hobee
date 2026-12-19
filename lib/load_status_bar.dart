@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker, TickerCallback, TickerProvider;
 import 'age.dart';
 import 'app_active.dart' show PageLoad;
+import 'archive_lag.dart';
 import 'db.dart';
 import 'following.dart';
 
@@ -85,6 +86,7 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
       // An update that stopped stays up, so you see why.
       if (_following && (followingStatus.value?.startsWith('Update stopped') ?? false)) return;
       _hide = Timer(LoadStatus.linger, () => _show(false));
+      unawaited(ArchiveLag.check());
     }
   }
 

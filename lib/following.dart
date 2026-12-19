@@ -1,3 +1,4 @@
+import 'archive_lag.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show pow;
@@ -687,6 +688,8 @@ class Following {
 
     if (queue.isEmpty) fill = toFill();
     if (queue.isEmpty && _logged.add(source)) {
+      // A round that found nothing new may just mean the archive is behind; measure it for the feed's notice.
+      unawaited(ArchiveLag.check());
       PaceLog.marker('round_end', 'checked=$checked;total=$total;failed=$failed;gap_ms=${gap.inMilliseconds}').ignore();
     }
     _filling[source] = fill.isNotEmpty;
