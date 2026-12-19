@@ -893,6 +893,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final deep = isDeep(effectiveSource());
+    _status?.fit(context);
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBody: true,
