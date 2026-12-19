@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker, TickerCallback, TickerProvider;
 import 'age.dart';
@@ -14,8 +15,12 @@ import 'following.dart';
 class LoadStatus extends ChangeNotifier implements TickerProvider {
   final String source;
 
-  /// Height of the open bar.
+  /// Height of the open bar with one line of text; a longer line wraps and the bar grows (see [full]).
   static const double height = 30;
+
+  /// The bar's text size, and the most lines it wraps to.
+  static const double textSize = 12.5;
+  static const int maxLines = 3;
 
   /// How long "Done · …" stays up. Test seam.
   @visibleForTesting
@@ -41,8 +46,34 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
   @override
   Ticker createTicker(TickerCallback onTick) => Ticker(onTick, debugLabel: 'load-status');
 
-  /// How much of the bar shows now (0 to [height]).
-  double get extent => Curves.easeOut.transform(_anim.value) * height;
+  double _width = 0;
+  TextStyle _style = const TextStyle();
+  TextScaler _scaler = TextScaler.noScaling;
+
+  /// Called by the page as it builds: the screen width and text style, so [full] knows how many lines the text
+  /// wraps to.
+  void fit(BuildContext context) {
+    _width = MediaQuery.sizeOf(context).width;
+    _style = Theme.of(context).textTheme.bodyMedium ?? const TextStyle(); // the bar's Material sets this
+    _scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15);
+  }
+
+  /// Height of the open bar for the current text: [height] for one line, taller when it wraps.
+  double get full {
+    if (_width <= 32) return height;
+    final tp = TextPainter(
+      text: TextSpan(text: compactStatus(text), style: _style.copyWith(fontSize: textSize)),
+      textDirection: TextDirection.ltr,
+      textScaler: _scaler,
+      maxLines: maxLines,
+    )..layout(maxWidth: _width - 32);
+    final h = tp.height;
+    tp.dispose();
+    return math.max(height, (h + 14).ceilToDouble());
+  }
+
+  /// How much of the bar shows now (0 to [full]).
+  double get extent => Curves.easeOut.transform(_anim.value) * full;
   bool get shown => _shown;
 
   /// The full line; the bar shows [compactStatus] of it.
@@ -114,7 +145,7 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
   }
 }
 
-/// The bar itself, full width. Tap it for the full line.
+/// The bar itself, full width; a long line wraps. Tap it to see the line in a snack bar too.
 class LoadStatusLine extends StatelessWidget {
   final LoadStatus status;
   const LoadStatusLine(this.status, {super.key});
@@ -134,9 +165,9 @@ class LoadStatusLine extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Text(compactStatus(full),
                 key: const Key('load-status'),
-                maxLines: 1,
+                maxLines: LoadStatus.maxLines,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: cs.onSurface, fontSize: 12.5)),
+                style: TextStyle(color: cs.onSurface, fontSize: LoadStatus.textSize)),
           ),
         ),
       ),

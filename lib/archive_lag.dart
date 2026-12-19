@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'archive.dart';
+import 'server_status.dart';
 
 /// How far the Arctic Shift archive is behind Reddit, so a stale feed is blamed on the archive and not on Hobees.
 ///
@@ -101,24 +102,28 @@ class ArchiveLagNotice extends StatelessWidget {
               key: const Key('archive-lag'),
               color: cs.tertiaryContainer.withValues(alpha: 0.9),
               borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-                child: Row(children: [
-                  Icon(Icons.cloud_off, size: 20, color: cs.onTertiaryContainer),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'No new posts from the archive (Arctic Shift) in ${lagText(d)}. '
-                      'The delay is on its side, not Hobees; newer posts appear once it catches up.',
-                      style: TextStyle(color: cs.onTertiaryContainer, fontSize: 13),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ServerStatusScreen())),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                  child: Row(children: [
+                    Icon(Icons.cloud_off, size: 20, color: cs.onTertiaryContainer),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'No new posts from the archive (Arctic Shift) in ${lagText(d)}. '
+                        'The delay is on its side, not Hobees; newer posts appear once it catches up. Tap for server status.',
+                        style: TextStyle(color: cs.onTertiaryContainer, fontSize: 13),
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    icon: Icon(Icons.close, size: 18, color: cs.onTertiaryContainer),
-                    onPressed: () => ArchiveLag.dismissed.value = true,
-                  ),
-                ]),
+                    IconButton(
+                      tooltip: 'Close',
+                      icon: Icon(Icons.close, size: 18, color: cs.onTertiaryContainer),
+                      onPressed: () => ArchiveLag.dismissed.value = true,
+                    ),
+                  ]),
+                ),
               ),
             ),
           );

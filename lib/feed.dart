@@ -192,6 +192,7 @@ class _FeedScreenState extends State<FeedScreen> {
     final cs = Theme.of(context).colorScheme;
     final deep = isDeep(effectiveSource());
     final pad = bodyPadding(context, h: 0, v: 4);
+    _status?.fit(context);
     // Rebuilt as the loading bar drops down, so the top bar and the list's top padding grow with it.
     return ListenableBuilder(listenable: Listenable.merge([_status]), builder: (_, _) => Scaffold(
       extendBodyBehindAppBar: true,

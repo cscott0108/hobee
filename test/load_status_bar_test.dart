@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/app_active.dart';
 import 'package:hobee/db.dart';
 import 'package:hobee/filters.dart';
+import 'package:hobee/following.dart';
 import 'package:hobee/gallery.dart';
 import 'package:hobee/load_status_bar.dart';
 import 'package:hobee/models.dart';
@@ -131,6 +133,47 @@ void main() {
     await t.runAsync(() async {
       done.complete();
       await run;
+    });
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a long line wraps and the bar grows, so the whole message shows', (t) async {
+    t.view.physicalSize = const Size(800, 1200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    const fol = 'fol:9';
+    final st = LoadStatus(fol);
+    addTearDown(st.dispose);
+    followingStatus.value = 'Archive is behind · newest posts from a Redlib mirror: 2 of 30';
+    addTearDown(() => followingStatus.value = null);
+    await t.pumpWidget(MaterialApp(
+        home: ListenableBuilder(
+            listenable: st,
+            builder: (context, _) {
+              st.fit(context);
+              return Scaffold(
+                  appBar: AppBar(title: const Text('Following'), bottom: SourceAndFilterBar(sources: false, status: st)),
+                  body: const SizedBox());
+            })));
+    final searchTop0 = t.getRect(find.byType(TextField)).top;
+    addTearDown(() => FollowingRefresher.active.value = null);
+    await t.runAsync(() async {
+      FollowingRefresher.active.value = fol;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(st.text, contains('2 of 30'));
+    expect(st.full, greaterThan(LoadStatus.height), reason: 'two lines need a taller bar');
+    expect(st.extent, st.full);
+    final p = t.renderObject<RenderParagraph>(find.byKey(const Key('load-status')));
+    expect(p.didExceedMaxLines, isFalse, reason: 'nothing cut off');
+    expect(t.getRect(find.byKey(const Key('load-status'))).bottom, lessThanOrEqualTo(t.getRect(find.byType(TextField)).top));
+    expect(t.getRect(find.byType(TextField)).top, closeTo(searchTop0 + st.full, 0.5));
+    expect(t.takeException(), isNull);
+    await t.runAsync(() async {
+      FollowingRefresher.active.value = null;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await t.pumpWidget(const SizedBox());
   });

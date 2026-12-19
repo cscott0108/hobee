@@ -723,8 +723,8 @@ class SourceAndFilterBar extends StatelessWidget implements PreferredSizeWidget 
                 child: ClipRect(
                     child: OverflowBox(
                         alignment: Alignment.bottomCenter,
-                        minHeight: LoadStatus.height,
-                        maxHeight: LoadStatus.height,
+                        minHeight: st.full,
+                        maxHeight: st.full,
                         child: LoadStatusLine(st))),
               ),
             if (sources) const SizedBox(height: 48, child: SourceBar()),
