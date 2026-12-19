@@ -24,6 +24,7 @@ import 'glass.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'archive.dart';
 import 'public_sources.dart';
+import 'server_status.dart';
 import 'auth.dart';
 import 'db.dart';
 import 'main.dart';
@@ -599,6 +600,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const _Head('Troubleshooting', Icons.build_outlined),
+        ListTile(
+          key: const Key('server-status'),
+          leading: const Icon(Icons.dns_outlined),
+          title: const Text('Server status'),
+          subtitle: const Text('Checks each archive, Reddit and Redlib server once, and shows your connection and VPN.'),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ServerStatusScreen())),
+        ),
         ListTile(
           leading: const Icon(Icons.bug_report_outlined),
           title: const Text('Crash log'),

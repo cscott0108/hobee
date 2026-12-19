@@ -273,6 +273,9 @@ class Redlib {
   /// The instance that last served a real listing; tried first next time, so a run of requests doesn't keep
   /// knocking on instances that refuse.
   static String? _good;
+
+  /// The instance Hobees is using now (the last that served a listing), if any.
+  static String? get inUse => _good;
   @visibleForTesting
   static void resetGood() => _good = null;
 
