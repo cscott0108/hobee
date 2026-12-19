@@ -15,7 +15,7 @@ import 'nav.dart';
 /// This build's number, set by CI (`--dart-define=BUILD_NUMBER`). 0 for builds from before the updater.
 const buildNumber = int.fromEnvironment('BUILD_NUMBER');
 
-/// The version shown on Home: "1.6.7-4404" (just "1.6.7" for builds without a number).
+/// The version shown on Home: "1.7.0-4470" (just "1.7.0" for builds without a number).
 String get versionLabel => buildNumber == 0 ? appVersion : '$appVersion-$buildNumber';
 
 /// Where releases are published (CI, on every merge into main).

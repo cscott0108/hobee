@@ -1,3 +1,4 @@
+import 'archive_lag.dart';
 import 'following.dart';
 import 'saved_ui.dart';
 import 'keyword_ui.dart';
@@ -223,11 +224,12 @@ class _FeedScreenState extends State<FeedScreen> {
         child: postLayout.value == PostLayout.slides ? _slides(cs) : ListView.builder(
           controller: sc,
           padding: pad,
-          itemCount: posts.length + 1 + (deep || widget.header != null ? 1 : 0),
+          itemCount: posts.length + 1 + (deep || widget.header != null || widget.statusSource != null ? 1 : 0),
           itemBuilder: (_, i0) {
-            final top = deep || widget.header != null;
+            final top = deep || widget.header != null || widget.statusSource != null;
             if (top && i0 == 0) {
               return Column(children: [
+                if (widget.statusSource != null) const ArchiveLagNotice(),
                 ?widget.header,
                 if (deep) DeepStatusPanel(
                 all: _all, bulk: false, done: done, bulkPages: 0, oldest: '', error: error,

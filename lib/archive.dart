@@ -13,7 +13,7 @@ import 'find.dart';
 import 'models.dart';
 import 'public_sources.dart';
 
-const appVersion = '1.6.7';
+const appVersion = '1.7.0';
 const _ua = 'android:io.github.cscott0108.hobees:v$appVersion (gallery app)';
 
 /// Archive providers. Order + enabled state are user-configurable in Settings.

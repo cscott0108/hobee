@@ -14,6 +14,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent, ScrollDirection;
 import 'glass.dart';
 import 'api.dart';
 import 'archive.dart';
+import 'archive_lag.dart';
 import 'archive_ui.dart';
 import 'db.dart';
 import 'dedupe.dart';
@@ -936,6 +937,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
         ],
         bottom: SourceAndFilterBar(sources: widget.sources, status: _status),
       )),
+            if (widget.statusSource != null) const SliverToBoxAdapter(child: ArchiveLagNotice()),
             if (widget.header != null) SliverToBoxAdapter(child: widget.header),
             if (deep)
               SliverToBoxAdapter(
