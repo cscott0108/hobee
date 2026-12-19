@@ -85,9 +85,9 @@ String _unhtml(String s) => s
     .replaceAll('&#38;', '&')
     .replaceAll('&amp;', '&');
 
-Future<http.Response> _get(Uri u, String ua, String accept, {Duration limit = const Duration(seconds: 20)}) async {
+Future<http.Response> _get(Uri u, String ua, String accept, {Duration limit = const Duration(seconds: 20), String? cookie}) async {
   try {
-    return await http.get(u, headers: {'User-Agent': ua, 'Accept': accept}).timeout(limit);
+    return await http.get(u, headers: {'User-Agent': ua, 'Accept': accept, 'Cookie': ?cookie}).timeout(limit);
   } on TimeoutException {
     throw PublicFail('timed out', 'No response in ${limit.inSeconds} s from ${u.host}');
   } catch (e) {
@@ -186,6 +186,8 @@ class Redlib {
     if (p.startsWith('/preview/external-pre/')) return 'https://external-preview.redd.it/${p.substring(22)}';
     final v = RegExp(r'^/vid/([A-Za-z0-9]+)/').firstMatch(p);
     if (v != null) return 'https://v.redd.it/${v.group(1)}';
+    final rg = RegExp(r'^/redgifs/([A-Za-z]+)').firstMatch(p);
+    if (rg != null) return 'https://www.redgifs.com/watch/${rg.group(1)!.toLowerCase()}';
     final t = RegExp(r'^/thumb/([a-z])/(.+)$').firstMatch(p);
     if (t != null) return 'https://${t.group(1)}.thumbs.redditmedia.com/${t.group(2)}';
     return p.startsWith('http') ? p : '$base$p';
@@ -206,13 +208,16 @@ class Redlib {
   static PublicPage parse(String base, String html, String name) {
     final rows = <Map<String, dynamic>>[];
     final host = Uri.parse(base).host;
-    for (final b0 in html.split('<div class="post').skip(1)) {
-      final head = RegExp(r'^( stickied)?" id="').firstMatch(b0);
+    // Split at each post's own div only, not at the post_media_content / post_score divs inside it.
+    for (final b0 in html.split(RegExp(r'<div class="post(?=[ "])')).skip(1)) {
+      // "post", "post stickied", and on NSFW pages "post post_blurred" (any extra classes are fine).
+      final head = RegExp(r'^((?: [a-z_]+)*)" id="').firstMatch(b0);
       if (head == null) continue;
+      final stickied = head.group(1)!.split(' ').contains('stickied');
       final b = b0.substring(head.end);
       final id = RegExp(r'^([a-z0-9]+)"').firstMatch(b)?.group(1);
       if (id == null) continue;
-      final tm = RegExp(r'<h2 class="post_title">.*?<a href="(/r/[^"]+)">(.*?)</a>', dotAll: true).firstMatch(b);
+      final tm = RegExp(r'<h2 class="post_title">.*?<a href="(/r/[^"]+/comments/[^"]+)">(.*?)</a>', dotAll: true).firstMatch(b);
       if (tm == null) continue;
       final perm = _unhtml(tm.group(1)!);
       final sub = RegExp(r'^/r/([^/]+)/').firstMatch(perm)?.group(1) ?? '';
@@ -221,11 +226,11 @@ class Redlib {
       final d = <String, dynamic>{
         'id': id, 'name': 't3_$id', 'title': _unhtml(tm.group(2)!.replaceAll(RegExp(r'<[^>]+>'), '').trim()),
         'subreddit': sub, 'author': author, 'permalink': perm, 'created_utc': created,
-        if (head.group(1) != null) 'stickied': true,
+        if (stickied) 'stickied': true,
       };
       final mediaEnd = b.indexOf('class="post_score"');
       final mb = mediaEnd > 0 ? b.substring(0, mediaEnd) : b;
-      final vid = RegExp(r'src="(/vid/[^"]+)"').firstMatch(mb)?.group(1);
+      final vid = RegExp(r'src="(/vid/[^"]+|/redgifs/[^"]+)"').firstMatch(mb)?.group(1);
       final poster = RegExp(r'poster="([^"]+)"').firstMatch(mb)?.group(1);
       final img = RegExp(r'href="(/img/[^"]+|/preview/pre/[^"]+)" class="post_media_image').firstMatch(mb)?.group(1) ??
           RegExp(r'src="(/img/[^"]+)"').firstMatch(mb)?.group(1);
@@ -253,6 +258,9 @@ class Redlib {
     return t.contains('not a bot') || t.contains('verifying your browser') || t.contains('anubis');
   }
 
+  /// Redlib's own settings, sent as its settings cookie: show NSFW posts, unblurred, like any other post.
+  static const prefs = 'show_nsfw=on; blur_nsfw=off';
+
   /// One instance's time limit, and when to stop trying further ones: a stalled one shouldn't hold the page.
   static const instanceLimit = Duration(seconds: 8), budget = Duration(seconds: 16);
 
@@ -277,7 +285,7 @@ class Redlib {
       if (sw.elapsed > budget) break;
       final u = Uri.parse('$base$path').replace(queryParameters: {'sort': 'new', 'after': ?after});
       try {
-        final r = await _get(u, ua, 'text/html', limit: instanceLimit);
+        final r = await _get(u, ua, 'text/html', limit: instanceLimit, cookie: prefs);
         _check(r, u);
         if (Redlib.isChallenge(r.body)) {
           throw PublicFail('bot check page', 'from $u\n${_snip(r.body)}');
