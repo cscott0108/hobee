@@ -16,6 +16,9 @@ import 'public_sources.dart';
 const appVersion = '1.7.0';
 const _ua = 'android:io.github.cscott0108.hobees:v$appVersion (gallery app)';
 
+/// The User-Agent every request sends: says plainly it's Hobees.
+const hobeesUserAgent = _ua;
+
 /// Archive providers. Order + enabled state are user-configurable in Settings.
 enum ArchiveProvider { pullpush, arcticShift }
 
@@ -639,9 +642,11 @@ class Archive {
   static Future<List<Map<String, dynamic>>> Function(String sub) subLive = (sub) async => (await Redlib.subNew(sub, _ua)).rows;
 
   /// Subreddit page: asks Reddit's newest listing which of [posts] (the archive's newest page) are still up,
-  /// marks them Live or Removed, saves them again and tells the grid. Quietly does nothing when no listing answers.
+  /// marks them Live or Removed, saves them again and tells the grid. Posts the listing has that the archive
+  /// doesn't yet (it can run hours or days behind) are added too, so opening a page shows its newest posts.
+  /// Quietly does nothing when no listing answers.
   static Future<void> markSubLive(String source, String sub, List<Post> posts) async {
-    if (posts.isEmpty || !RedlibConfig.enabled.value) return;
+    if (!RedlibConfig.enabled.value) return;
     final List<Map<String, dynamic>> live;
     try {
       live = await subLive(sub).timeout(const Duration(seconds: 20));
@@ -660,6 +665,19 @@ class Archive {
         continue;
       }
       changed.add(p);
+    }
+    final have = {for (final p in posts) p.id, ...await Db.liveIds(source)};
+    var top = 0;
+    for (final p in posts) {
+      final t = p.raw['created_utc'];
+      if (t is num && t.toInt() > top) top = t.toInt();
+    }
+    for (final d in live) {
+      final t = d['created_utc'];
+      if (have.contains('${d['id']}') || t is! num || t.toInt() <= top) continue;
+      if ('${d['subreddit']}'.toLowerCase() != sub.toLowerCase()) continue;
+      final p = Post.fromJson({...d, '_hobee_live': true, '_hobee_src': 'redlib', '_hobee_thin': true});
+      if (p != null) changed.add(p);
     }
     if (changed.isEmpty) return;
     await Db.savePosts(source, changed);

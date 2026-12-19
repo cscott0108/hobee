@@ -262,10 +262,18 @@ class Redlib {
   /// Newest posts of r/[sub] (first page), to see which archive posts are still up.
   static Future<PublicPage> subNew(String sub, String ua) => _listing('/r/$sub/new', '', null, ua);
 
+  /// The instance that last served a real listing; tried first next time, so a run of requests doesn't keep
+  /// knocking on instances that refuse.
+  static String? _good;
+  @visibleForTesting
+  static void resetGood() => _good = null;
+
   static Future<PublicPage> _listing(String path, String name, String? after, String ua) async {
     final fails = <String>[];
     final sw = Stopwatch()..start();
-    for (final base in RedlibConfig.order) {
+    final good = _good;
+    final order = [?good, ...RedlibConfig.order.where((b) => b != good)];
+    for (final base in order) {
       if (sw.elapsed > budget) break;
       final u = Uri.parse('$base$path').replace(queryParameters: {'sort': 'new', 'after': ?after});
       try {
@@ -282,6 +290,7 @@ class Redlib {
         if (p.rows.isEmpty && after == null) {
           throw PublicFail('empty page', 'from $u');
         }
+        _good = base;
         return p;
       } on PublicFail catch (e) {
         fails.add('${Uri.parse(base).host}: ${e.why}');

@@ -52,6 +52,20 @@ void main() {
     expect(pageSaved.value?.source, src);
   });
 
+  test('subreddit page adds posts the archive does not have yet', () async {
+    SharedPreferences.setMockInitialValues({});
+    RedlibConfig.enabled.value = true;
+    Archive.subLive = (_) async => [row('n2', 700), row('n1', 600), row('b', 400)];
+    const src = 'sr:s';
+    final posts = [for (final (id, t) in [('b', 400), ('c', 300)]) Post.fromJson(row(id, t))!];
+    await Db.savePosts(src, posts);
+    await Archive.markSubLive(src, 's', posts);
+    final got = {for (final p in await Db.load(src)) p.id: statusOf(p)};
+    expect(got['n1'], PostStatus.live);
+    expect(got['n2'], PostStatus.live);
+    expect(got.length, 4);
+  });
+
   test('Hide removed posts hides them unless the Removed chip is chosen', () {
     final gone = Post.fromJson(row('c', 300)..['_hobee_missing'] = true)!;
     final flagged = Post.fromJson(row('e', 300)..['removed_by_category'] = 'moderator')!;

@@ -11,6 +11,7 @@ import 'db.dart';
 import 'follows.dart';
 import 'models.dart';
 import 'pace_log.dart';
+import 'public_sources.dart' show Redlib, RedlibConfig;
 import 'sub_search.dart' show isSubSearch, subParts;
 
 /// Following feed (no login): every subreddit and user of a profile, merged by date.
@@ -513,6 +514,83 @@ class Following {
   /// True once a refresh round was started for [source] this session.
   static bool started(String source) => _round.containsKey(source);
 
+  // ---- Mirror fallback: while the archive is behind, the top pages' newest posts come from a Redlib mirror. ----
+
+  /// At most this many pages (your most-viewed ones) are asked, one request each.
+  static const mirrorMax = favourites;
+
+  /// Pause between mirror requests, so one volunteer-run mirror isn't hammered.
+  static Duration mirrorGap = const Duration(seconds: 5);
+
+  /// At most one mirror pass per list this often.
+  static Duration mirrorEvery = const Duration(minutes: 30);
+
+  /// Stop the pass after this many failures in a row (the mirror is refusing).
+  static const mirrorGiveUp = 3;
+
+  /// One page's newest posts from a mirror. Test seam.
+  @visibleForTesting
+  static Future<List<Map<String, dynamic>>> Function(Follow f) mirrorPage = (f) async =>
+      (f.kind == FollowKind.sub ? await Redlib.subNew(f.name, hobeesUserAgent) : await Redlib.page(f.name, null, hobeesUserAgent)).rows;
+
+  static final _mirrorAt = <String, DateTime>{};
+  static final _mirrorDue = <String>{};
+
+  /// Whether [source] should get a mirror pass now: the archive is behind, Redlib is on, and the last pass was
+  /// over [mirrorEvery] ago.
+  @visibleForTesting
+  static bool mirrorWanted(String source, {DateTime? now}) {
+    final d = ArchiveLag.behind.value;
+    if (d == null || d < ArchiveLag.threshold || !RedlibConfig.enabled.value) return false;
+    final last = _mirrorAt[source];
+    return last == null || (now ?? DateTime.now()).difference(last) >= mirrorEvery;
+  }
+
+  /// True once after a round end that asked for a mirror pass (the refresher then calls [mirrorTop]).
+  static bool takeMirrorTurn(String source) => _mirrorDue.remove(source);
+
+  /// Asks the mirror for the newest posts of your top pages (most viewed; the most recently active ones when
+  /// nothing has been viewed yet), one at a time with [mirrorGap] between, and saves them like archive posts.
+  /// Returns how many posts it saved.
+  static Future<int> mirrorTop(String source, {DateTime? now}) async {
+    final pid = followingProfile(source);
+    if (pid == null) return 0;
+    _mirrorAt[source] = now ?? DateTime.now();
+    final follows = await FollowStore.follows(pid);
+    var top = [for (final f in follows) if (_favs.contains(f.key)) f];
+    if (top.isEmpty) {
+      final newest = {for (final f in follows) f.key: (await _state(source, f)).newest ?? 0};
+      top = [...follows]..sort((a, b) => newest[b.key]!.compareTo(newest[a.key]!));
+    }
+    top = top.take(mirrorMax).toList();
+    var added = 0, inRow = 0, i = 0;
+    for (final f in top) {
+      i++;
+      followingStatus.value = 'Archive is behind · newest posts from a Redlib mirror: $i of ${top.length}';
+      try {
+        final posts = <Post>[];
+        for (final d in await mirrorPage(f)) {
+          final p = Post.fromJson(slimPost(d));
+          if (p != null) posts.add(p);
+        }
+        if (posts.isNotEmpty) {
+          await Db.savePosts(source, posts);
+          added += posts.length;
+          version.value++;
+        }
+        inRow = 0;
+      } catch (_) {
+        if (++inRow >= mirrorGiveUp) break;
+      }
+      if (i < top.length) await Future<void>.delayed(mirrorGap);
+    }
+    PaceLog.marker('mirror', 'asked=$i;of=${top.length};posts=$added;gave_up=${inRow >= mirrorGiveUp}').ignore();
+    followingStatus.value = inRow >= mirrorGiveUp
+        ? 'Archive is behind · the Redlib mirror refused, so only archive posts for now'
+        : 'Archive is behind · checked your top ${top.length} through a Redlib mirror';
+    return added;
+  }
+
   /// Next batch for [source]; returns new post count, -1 when every entry is exhausted.
   static Future<int> fetchMore(String source, {bool fromStart = false, DateTime? now}) =>
       _locked(() => _fetchMore(source, fromStart: fromStart, now: now));
@@ -688,8 +766,10 @@ class Following {
 
     if (queue.isEmpty) fill = toFill();
     if (queue.isEmpty && _logged.add(source)) {
-      // A round that found nothing new may just mean the archive is behind; measure it for the feed's notice.
-      unawaited(ArchiveLag.check());
+      // A round that found nothing new may just mean the archive is behind; measure it for the feed's notice, and
+      // if it is, have the refresher ask a Redlib mirror for the top pages' newest posts.
+      await ArchiveLag.check();
+      if (mirrorWanted(source, now: DateTime.fromMillisecondsSinceEpoch(t))) _mirrorDue.add(source);
       PaceLog.marker('round_end', 'checked=$checked;total=$total;failed=$failed;gap_ms=${gap.inMilliseconds}').ignore();
     }
     _filling[source] = fill.isNotEmpty;
@@ -729,6 +809,8 @@ class Following {
     _round.clear();
     _favs = {};
     _otherRest = Duration.zero;
+    _mirrorAt.clear();
+    _mirrorDue.clear();
     _force.clear();
     _slowUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _checked.clear();
@@ -770,6 +852,7 @@ class FollowingRefresher {
         while (gen == _gen) {
           final n = await Following.fetchMore(source, fromStart: first && fromStart);
           first = false;
+          if (gen == _gen && Following.takeMirrorTurn(source)) await Following.mirrorTop(source);
           if (n < 0 || !Following.refreshing(source)) break;
         }
       } catch (e) {
