@@ -5,7 +5,8 @@ import 'package:hobee/db.dart';
 import 'package:hobee/following.dart';
 import 'package:hobee/follows.dart';
 import 'package:hobee/models.dart';
-import 'package:hobee/public_sources.dart' show RedlibConfig;
+import 'package:hobee/pace_log.dart';
+import 'package:hobee/public_sources.dart' show PublicFail, RedlibConfig;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -562,11 +563,15 @@ void main() {
       asked.clear();
       Following.mirrorPage = (f) async {
         asked.add(f.label);
-        throw Exception('refused');
+        throw PublicFail('all instances failed', 'red.example: empty page\nredlib.example: bot check page');
       };
       await Following.mirrorTop(src, now: t0.add(const Duration(hours: 1)));
       expect(asked.length, Following.mirrorGiveUp);
       expect(followingStatus.value, contains('refused'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final m = (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror');
+      expect(m.note, contains('gave_up=true;why=red.example: empty page | redlib.example: bot check page'),
+          reason: 'the pace log says why the mirror failed');
     });
   });
 }

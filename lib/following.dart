@@ -11,7 +11,7 @@ import 'db.dart';
 import 'follows.dart';
 import 'models.dart';
 import 'pace_log.dart';
-import 'public_sources.dart' show Redlib, RedlibConfig;
+import 'public_sources.dart' show PublicFail, Redlib, RedlibConfig;
 import 'sub_search.dart' show isSubSearch, subParts;
 
 /// Following feed (no login): every subreddit and user of a profile, merged by date.
@@ -564,6 +564,7 @@ class Following {
     }
     top = top.take(mirrorMax).toList();
     var added = 0, inRow = 0, i = 0;
+    var why = ''; // the last failure, for the pace log (instance hosts and reasons only, no page names)
     for (final f in top) {
       i++;
       followingStatus.value = 'Archive is behind · newest posts from a Redlib mirror: $i of ${top.length}';
@@ -579,12 +580,13 @@ class Following {
           version.value++;
         }
         inRow = 0;
-      } catch (_) {
+      } catch (e) {
+        why = e is PublicFail ? e.detail.replaceAll('\n', ' | ') : e.runtimeType.toString();
         if (++inRow >= mirrorGiveUp) break;
       }
       if (i < top.length) await Future<void>.delayed(mirrorGap);
     }
-    PaceLog.marker('mirror', 'asked=$i;of=${top.length};posts=$added;gave_up=${inRow >= mirrorGiveUp}').ignore();
+    PaceLog.marker('mirror', 'asked=$i;of=${top.length};posts=$added;gave_up=${inRow >= mirrorGiveUp}${why.isEmpty ? '' : ';why=$why'}').ignore();
     followingStatus.value = inRow >= mirrorGiveUp
         ? 'Archive is behind · the Redlib mirror refused, so only archive posts for now'
         : 'Archive is behind · checked your top ${top.length} through a Redlib mirror';
