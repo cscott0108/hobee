@@ -564,10 +564,10 @@ void main() {
       final first = asked.where((a) => a.startsWith('r/aa')).toList();
       expect(first.length, Following.mirrorDepth, reason: 'a deep gap is read back mirrorDepth pages a pass');
       expect(first.first, 'r/aa after=null');
-      expect(first[1], 'r/aa after=t3_mraa_128');
+      expect(first[1], 'r/aa after=t3_maa_128');
       final saved = {for (final p in await Db.load(src)) p.id};
-      expect(saved, containsAll(['mraa_130', 'mraa_113']));
-      expect(saved, isNot(contains('mraa_112')));
+      expect(saved, containsAll(['maa_130', 'maa_113']));
+      expect(saved, isNot(contains('maa_112')));
 
       // Two newer posts later: the next pass reads the top page, joins what it read before, and carries on below
       // it (after 113) until it reaches the archive's 100.
@@ -576,9 +576,9 @@ void main() {
       await Following.mirrorTop(src, now: t0.add(const Duration(hours: 1)));
       final second = asked.where((a) => a.startsWith('r/aa')).toList();
       expect(second.first, 'r/aa after=null');
-      expect(second[1], 'r/aa after=t3_mraa_113', reason: 'skips what the first pass already read');
+      expect(second[1], 'r/aa after=t3_maa_113', reason: 'skips what the first pass already read');
       final all = {for (final p in await Db.load(src)) p.id};
-      expect(all, containsAll([for (var t = 101; t <= 132; t++) 'mraa_$t']), reason: 'no gap left above the archive');
+      expect(all, containsAll([for (var t = 101; t <= 132; t++) 'maa_$t']), reason: 'no gap left above the archive');
 
       // A third pass: one request, since everything down to the archive is read.
       asked.clear();
@@ -622,7 +622,7 @@ void main() {
       Following.mirrorPage = mirrorOf({'r/aa': [9000, 8000], 'r/bb': [9001]}, asked);
       expect(await BackgroundRefresh.run(), isTrue);
       expect(asked, isNotEmpty);
-      expect({for (final p in await Db.load(src)) p.id}, containsAll(['mraa_9000', 'mrbb_9001']));
+      expect({for (final p in await Db.load(src)) p.id}, containsAll(['maa_9000', 'mbb_9001']));
       // A new background run is a new isolate: only the saved time of the last pass is left.
       Following.debugReset();
       asked.clear();
