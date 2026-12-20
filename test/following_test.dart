@@ -6,7 +6,7 @@ import 'package:hobee/following.dart';
 import 'package:hobee/follows.dart';
 import 'package:hobee/models.dart';
 import 'package:hobee/pace_log.dart';
-import 'package:hobee/public_sources.dart' show PublicFail, RedlibConfig;
+import 'package:hobee/public_sources.dart' show PublicFail, PublicPage, RedlibConfig;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -530,6 +530,104 @@ void main() {
     tearDown(() {
       ArchiveLag.reset();
       Following.mirrorGap = const Duration(seconds: 5);
+      Following.mirrorSlow = const Duration(minutes: 1);
+    });
+
+    /// A mirror with posts of each page at [times] (created_utc), newest first, [size] per listing page; the
+    /// next page starts after the post named in `after` (t3_<id>), like Redlib.
+    Future<PublicPage> Function(Follow, String?) mirrorOf(Map<String, List<int>> times, List<String> asked, {int size = 3}) =>
+        (f, after) async {
+          asked.add('${f.label} after=$after');
+          final ts = [...?times[f.label]]..sort((a, b) => b.compareTo(a));
+          var from = 0;
+          if (after != null) from = ts.indexWhere((t) => 't3_m${f.name}_$t' == after) + 1;
+          final page = ts.skip(from).take(size).toList();
+          return PublicPage([
+            for (final t in page)
+              {'id': 'm${f.name}_$t', 'title': 't', 'subreddit': f.kind == FollowKind.sub ? f.name : 'any',
+                'author': f.kind == FollowKind.user ? f.name : 'a', 'permalink': '/r/x/comments/m${f.name}_$t/', 'created_utc': t,
+                'url': 'https://i.redd.it/m${f.name}$t.jpg', 'post_hint': 'image'}
+          ], from + size < ts.length && page.isNotEmpty ? 't3_m${f.name}_${page.last}' : null, 'red.example');
+        };
+
+    test('goes back page by page until it reaches the archive, and next time carries on where it stopped', () async {
+      Following.mirrorGap = Duration.zero;
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      Following.budget = 100;
+      while (await Following.fetchMore(src, now: t0) >= 0 && Following.refreshing(src)) {}
+      // r/aa's newest archive post is 100. The mirror has 30 newer ones (101-130), 3 per page: more than a pass
+      // reads (mirrorDepth pages).
+      final aa = [for (var t = 101; t <= 130; t++) t, 100, 90];
+      final asked = <String>[];
+      Following.mirrorPage = mirrorOf({'r/aa': aa}, asked);
+      await Following.mirrorTop(src, now: t0);
+      final first = asked.where((a) => a.startsWith('r/aa')).toList();
+      expect(first.length, Following.mirrorDepth, reason: 'a deep gap is read back mirrorDepth pages a pass');
+      expect(first.first, 'r/aa after=null');
+      expect(first[1], 'r/aa after=t3_maa_128');
+      final saved = {for (final p in await Db.load(src)) p.id};
+      expect(saved, containsAll(['maa_130', 'maa_113']));
+      expect(saved, isNot(contains('maa_112')));
+
+      // Two newer posts later: the next pass reads the top page, joins what it read before, and carries on below
+      // it (after 113) until it reaches the archive's 100.
+      aa.addAll([131, 132]);
+      asked.clear();
+      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 1)));
+      final second = asked.where((a) => a.startsWith('r/aa')).toList();
+      expect(second.first, 'r/aa after=null');
+      expect(second[1], 'r/aa after=t3_maa_113', reason: 'skips what the first pass already read');
+      final all = {for (final p in await Db.load(src)) p.id};
+      expect(all, containsAll([for (var t = 101; t <= 132; t++) 'maa_$t']), reason: 'no gap left above the archive');
+
+      // A third pass: one request, since everything down to the archive is read.
+      asked.clear();
+      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 2)));
+      expect(asked.where((a) => a.startsWith('r/aa')), ['r/aa after=null']);
+    });
+
+    test('too many requests: waits, asks more slowly, and stops at the time limit', () async {
+      Following.mirrorGap = const Duration(milliseconds: 1);
+      Following.mirrorSlow = Duration.zero;
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      final asked = <String>[];
+      Following.mirrorPage = (f, after) async {
+        asked.add(f.label);
+        throw PublicFail('all instances failed', 'red.example: rate-limited (HTTP 429)');
+      };
+      await Following.mirrorTop(src, now: t0);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      var m = (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror');
+      expect(m.note, contains('slowed=${Following.mirrorGiveUp}'));
+
+      asked.clear();
+      Following.mirrorPage = mirrorOf({'r/aa': [500, 400]}, asked);
+      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 1)), until: DateTime.now().subtract(const Duration(seconds: 1)));
+      expect(asked, isEmpty, reason: 'past the time limit: nothing asked');
+      expect(followingStatus.value, contains('checked 1 of your top'));
+      var calls = 0;
+      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 2)), keepGoing: () async => calls++ < 1);
+      expect(asked.length, 1, reason: 'stops when told to (Hobees was opened)');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      m = (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror');
+      expect(m.note, contains('stopped=true'));
+    });
+
+    test('a background run does the mirror pass too, and the 30-minute wait holds across runs', () async {
+      Following.budget = 1;
+      Following.mirrorGap = Duration.zero;
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      await FollowStore.setActive(pid);
+      final asked = <String>[];
+      Following.mirrorPage = mirrorOf({'r/aa': [9000, 8000], 'r/bb': [9001]}, asked);
+      expect(await BackgroundRefresh.run(), isTrue);
+      expect(asked, isNotEmpty);
+      expect({for (final p in await Db.load(src)) p.id}, containsAll(['maa_9000', 'mbb_9001']));
+      // A new background run is a new isolate: only the saved time of the last pass is left.
+      Following.debugReset();
+      asked.clear();
+      expect(await BackgroundRefresh.run(), isTrue);
+      expect(asked, isEmpty, reason: 'the last pass was just now');
     });
 
     test('only while the archive is behind, Redlib is on, and not again within 30 minutes', () {
@@ -547,12 +645,12 @@ void main() {
       Following.mirrorGap = Duration.zero;
       ArchiveLag.behind.value = const Duration(hours: 26);
       final asked = <String>[];
-      Following.mirrorPage = (f) async {
+      Following.mirrorPage = (f, after) async {
         asked.add(f.label);
-        return [
+        return PublicPage([
           {'id': 'm_${f.name}', 'title': 't', 'subreddit': f.kind == FollowKind.sub ? f.name : 'any', 'author': f.kind == FollowKind.user ? f.name : 'a',
             'permalink': '/r/x/comments/m_${f.name}/', 'created_utc': 500, 'url': 'https://i.redd.it/m${f.name}.jpg', 'post_hint': 'image'}
-        ];
+        ], null, 'red.example');
       };
       final n = await Following.mirrorTop(src, now: t0);
       expect(asked.length, 4, reason: 'every entry of a small list counts as top');
@@ -561,7 +659,7 @@ void main() {
       expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 10))), isFalse, reason: 'just asked');
 
       asked.clear();
-      Following.mirrorPage = (f) async {
+      Following.mirrorPage = (f, after) async {
         asked.add(f.label);
         throw PublicFail('all instances failed', 'red.example: empty page\nredlib.example: bot check page');
       };

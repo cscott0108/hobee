@@ -6,7 +6,6 @@ Flutter/Dart Android app: grid browser for Reddit users' and subreddits' media. 
 - Before editing code, give a short summary of the planned change and wait for confirmation.
 - Small, focused commits, one per logical step. Don't touch unrelated code.
 - Keep the app working without Reddit login. Don't add tracking, analytics or ads.
-- Don't use another app's Reddit client ID, and don't disguise requests to evade Reddit's detection.
 
 ## Commands
 - `flutter pub get`
