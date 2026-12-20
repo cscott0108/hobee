@@ -6,7 +6,7 @@ import 'package:hobee/following.dart';
 import 'package:hobee/follows.dart';
 import 'package:hobee/models.dart';
 import 'package:hobee/pace_log.dart';
-import 'package:hobee/public_sources.dart' show PublicFail, PublicPage, RedlibConfig;
+import 'package:hobee/public_sources.dart' show PublicFail, PublicPage, Redlib, RedlibConfig;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -611,6 +611,23 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       m = (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror');
       expect(m.note, contains('stopped=true'));
+    });
+
+    test('stops at once when your own instance\'s SecuRDP link is down', () async {
+      Following.mirrorGap = Duration.zero;
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      final asked = <String>[];
+      Following.mirrorPage = (f, after) async {
+        asked.add(f.label);
+        throw PublicFail(Redlib.notConnected, '127.0.0.1: Connection refused');
+      };
+      await Following.mirrorTop(src, now: t0);
+      expect(asked, hasLength(1), reason: 'no point asking the others through a closed tunnel');
+      expect(followingStatus.value, contains('Secure path not connected'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final m = (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror');
+      expect(m.note, contains('down=true'));
+      expect(m.note, contains('gave_up=false'));
     });
 
     test('a background run does the mirror pass too, and the 30-minute wait holds across runs', () async {

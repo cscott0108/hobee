@@ -40,7 +40,10 @@ class ServerStatus {
         ('PullPush', (n) => _archive(n, Uri.https('api.pullpush.io', '/reddit/search/submission/', {'subreddit': probeSub, 'size': '1', 'sort': 'desc', 'sort_type': 'created_utc'}))),
         ('Reddit JSON', (n) => _reddit(n, Uri.https('www.reddit.com', '/r/$probeSub/new.json', {'limit': '1'}), 'application/json')),
         ('Reddit RSS', (n) => _reddit(n, Uri.https('www.reddit.com', '/r/$probeSub/new/.rss', {'limit': '1'}), 'application/atom+xml')),
-        for (final b in RedlibConfig.order) ('Redlib · ${Uri.parse(b).host}', (n) => _redlib(n, b)),
+        for (final b in RedlibConfig.order)
+          RedlibConfig.isOwnUrl(Uri.parse(b))
+              ? ('Your Redlib (SecuRDP) · ${Uri.parse(b).authority}', (n) => _own(n, b))
+              : ('Redlib · ${Uri.parse(b).host}', (n) => _redlib(n, b)),
       ];
 
   /// The servers, in the order they are checked.
@@ -67,7 +70,7 @@ class ServerStatus {
 
   static Future<(http.Response, int)> _timed(Uri u, String accept, {String? cookie}) async {
     final sw = Stopwatch()..start();
-    final r = await get(u, {'User-Agent': hobeesUserAgent, 'Accept': accept, 'Cookie': ?cookie});
+    final r = await get(u, {'User-Agent': hobeesUserAgent, 'Accept': accept, 'Cookie': ?cookie, ...RedlibConfig.headersFor(u)});
     return (r, sw.elapsedMilliseconds);
   }
 
@@ -101,6 +104,25 @@ class ServerStatus {
     return r.statusCode == 200
         ? ServerCheck(name, ServerState.ok, 'Answers', ms: ms)
         : ServerCheck(name, ServerState.fail, _http(r.statusCode), ms: ms);
+  }
+
+  /// Your own instance through the SecuRDP app link: first a page that doesn't ask Reddit (is the tunnel up?),
+  /// then the usual listing (does Reddit answer your Redlib?).
+  static Future<ServerCheck> _own(String name, String base) async {
+    final http.Response r;
+    try {
+      r = (await _timed(Uri.parse('$base/settings'), 'text/html')).$1;
+    } on TimeoutException {
+      return ServerCheck(name, ServerState.fail, 'No answer in ${limit.inSeconds} s: SecuRDP link or your Redlib is down');
+    } catch (_) {
+      return ServerCheck(name, ServerState.fail, 'Secure path not connected: open SecuRDP and connect the app link');
+    }
+    if (r.statusCode == 403 && r.headers['x-securdp'] == 'key-refused') {
+      return ServerCheck(name, ServerState.fail, 'SecuRDP refused the key: Settings → Redlib → Get key');
+    }
+    if (r.statusCode != 200) return ServerCheck(name, ServerState.fail, 'Tunnel up, but your Redlib answered ${_http(r.statusCode)}');
+    final c = await _redlib(name, base);
+    return c.state == ServerState.ok ? c : ServerCheck(name, c.state, 'Tunnel up · ${c.detail}', ms: c.ms);
   }
 
   static Future<ServerCheck> _redlib(String name, String base) async {

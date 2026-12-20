@@ -25,6 +25,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.content.ActivityNotFoundException
+import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -43,6 +45,18 @@ import java.util.zip.ZipOutputStream
 
 // FragmentActivity: the fingerprint / face prompt (local_auth) needs it.
 class MainActivity : FlutterFragmentActivity(), SensorEventListener {
+    // Settings -> Redlib: asks SecuRDP for its app-link key (links set to "Only apps I allow"). SecuRDP asks you first.
+    private var keyResult: MethodChannel.Result? = null
+    private val keyRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val res = keyResult ?: return@registerForActivityResult
+        keyResult = null
+        val data = r.data
+        val key = data?.getStringExtra("app.securdp.extra.KEY")
+        when {
+            key != null -> res.success(mapOf("key" to key))
+            else -> res.success(mapOf("error" to (data?.getStringExtra("app.securdp.extra.ERROR") ?: "SecuRDP gave no key")))
+        }
+    }
     // Settings -> Hide Hobees: flip face down, or covered and dark. Sensors are read only while Hobees is on screen.
     private var hideChannel: MethodChannel? = null
     private var hideFlip = false
@@ -244,6 +258,24 @@ class MainActivity : FlutterFragmentActivity(), SensorEventListener {
                 Runtime.getRuntime().exit(0)
             } else {
                 result.notImplemented()
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hobee/securdp").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "requestKey" -> {
+                    keyResult?.success(mapOf("error" to "replaced by a newer request"))
+                    keyResult = result
+                    val i = Intent("app.securdp.action.REQUEST_LINK_KEY")
+                        .putExtra("app.securdp.extra.LINK", call.argument<String>("link"))
+                        .putExtra("app.securdp.extra.PORT", call.argument<Int>("port") ?: 0)
+                    try {
+                        keyRequest.launch(i)
+                    } catch (e: ActivityNotFoundException) {
+                        keyResult = null
+                        result.success(mapOf("error" to "SecuRDP isn't installed, or too old to hand out keys"))
+                    }
+                }
+                else -> result.notImplemented()
             }
         }
         // Reddit session login (Phase 7): read the cookies the in-app login page set (webview_flutter can't).

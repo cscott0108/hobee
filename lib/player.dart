@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import 'embeds.dart';
 import 'models.dart';
 import 'net_guard.dart';
+import 'public_sources.dart' show RedlibConfig;
 import 'saved.dart';
 import 'screen_awake.dart';
 import 'video_poster.dart';
@@ -310,7 +311,7 @@ class _VideoPageState extends State<VideoPage> {
     final ctrl = isLocalPath(u)
         ? VideoPlayerController.file(File(u), videoPlayerOptions: opts)
         : VideoPlayerController.networkUrl(Uri.parse(u),
-            formatHint: hls ? VideoFormat.hls : null, httpHeaders: const {'User-Agent': Embeds.ua}, videoPlayerOptions: opts);
+            formatHint: hls ? VideoFormat.hls : null, httpHeaders: {'User-Agent': Embeds.ua, ...RedlibConfig.headersFor(Uri.parse(u))}, videoPlayerOptions: opts);
     try {
       await ctrl.initialize();
       await ctrl.setLooping(VideoPrefs.loop.value);

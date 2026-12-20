@@ -601,7 +601,8 @@ class Following {
     }
     top = top.take(mirrorMax).toList();
     var added = 0, inRow = 0, i = 0, requests = 0, slowed = 0;
-    var gap = mirrorGap, stopped = false;
+    // Your own instance asks Reddit from your home connection: half the pace of a public one.
+    var gap = RedlibConfig.own ? mirrorGap * 2 : mirrorGap, stopped = false, down = false;
     var why = ''; // the last failure, for the pace log (instance hosts and reasons only, no page names)
     Future<bool> mayAsk() async {
       if (until != null && DateTime.now().isAfter(until)) return false;
@@ -612,7 +613,7 @@ class Following {
     }
 
     for (final f in top) {
-      if (inRow >= mirrorGiveUp || stopped) break;
+      if (inRow >= mirrorGiveUp || stopped || down) break;
       i++;
       // The archive has everything up to its newest post; below that the mirror isn't needed.
       final floor = (await _state(source, f)).newest ?? 0;
@@ -633,6 +634,12 @@ class Following {
           inRow = 0;
         } catch (e) {
           why = e is PublicFail ? e.detail.replaceAll('\n', ' | ') : e.runtimeType.toString();
+          if (e is PublicFail && (e.why == Redlib.notConnected || e.why == Redlib.keyRefused)) {
+            // Your SecuRDP link is down (or refused the key): nothing more to ask until it's back.
+            down = true;
+            why = e.why;
+            break;
+          }
           inRow++;
           if (RegExp(r'\b429\b').hasMatch('$e ${e is PublicFail ? e.detail : ''}')) {
             // Too many requests: wait, and ask more slowly from now on.
@@ -676,9 +683,11 @@ class Following {
       if (top0 != null && bottom != null && bottomId != null) await _setMirrorMark(source, f, top0, bottom, bottomId);
     }
     PaceLog.marker('mirror', 'asked=$i;of=${top.length};requests=$requests;posts=$added;slowed=$slowed;'
-            'stopped=$stopped;gave_up=${inRow >= mirrorGiveUp}${why.isEmpty ? '' : ';why=$why'}')
+            'stopped=$stopped;down=$down;gave_up=${inRow >= mirrorGiveUp}${why.isEmpty ? '' : ';why=$why'}')
         .ignore();
-    followingStatus.value = inRow >= mirrorGiveUp
+    followingStatus.value = down
+        ? 'Archive is behind · ${why == Redlib.keyRefused ? 'SecuRDP refused the key (Settings → Redlib)' : 'Secure path not connected · open SecuRDP'}'
+        : inRow >= mirrorGiveUp
         ? 'Archive is behind · the Redlib mirror refused, so only archive posts for now'
         : stopped
             ? 'Archive is behind · checked $i of your top ${top.length} through a Redlib mirror'
