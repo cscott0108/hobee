@@ -3,7 +3,7 @@ import 'public_sources.dart' show RedlibConfig;
 import 'securdp.dart';
 
 /// Settings for your own Redlib, reached through a SecuRDP app link. Shown while the preferred instance is one
-/// (http://127.0.0.1:<port>).
+/// (`http://127.0.0.1:<port>`).
 class OwnRedlibTiles extends StatelessWidget {
   const OwnRedlibTiles({super.key});
 
