@@ -667,7 +667,7 @@ class Following {
           mark = null;
           continue;
         }
-        after = pg.next;
+        after = pg.after;
         if (after == null) {
           bottom = 0; // the page has nothing older
           break;
