@@ -613,7 +613,22 @@ void main() {
       expect(m.note, contains('stopped=true'));
     });
 
-
+    test('a background run does the mirror pass too, and the 30-minute wait holds across runs', () async {
+      Following.budget = 1;
+      Following.mirrorGap = Duration.zero;
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      await FollowStore.setActive(pid);
+      final asked = <String>[];
+      Following.mirrorPage = mirrorOf({'r/aa': [9000, 8000], 'r/bb': [9001]}, asked);
+      expect(await BackgroundRefresh.run(), isTrue);
+      expect(asked, isNotEmpty);
+      expect({for (final p in await Db.load(src)) p.id}, containsAll(['mraa_9000', 'mrbb_9001']));
+      // A new background run is a new isolate: only the saved time of the last pass is left.
+      Following.debugReset();
+      asked.clear();
+      expect(await BackgroundRefresh.run(), isTrue);
+      expect(asked, isEmpty, reason: 'the last pass was just now');
+    });
 
     test('only while the archive is behind, Redlib is on, and not again within 30 minutes', () {
       expect(Following.mirrorWanted(src, now: t0), isFalse, reason: 'archive delay unknown');
