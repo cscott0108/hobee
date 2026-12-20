@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'public_sources.dart' show RedlibConfig;
 
 /// Wi-Fi safety (Phase 5b): Hobees only goes online by itself on trusted networks. On any other Wi-Fi it
 /// fails closed: it pauses (default), routes its own traffic over mobile data, or uses the network if you
@@ -356,15 +357,102 @@ class NetPausedException implements Exception {
 }
 
 /// Every Dart web request (feeds, archive, images, downloads) goes through here. While Hobees is paused it is
-/// sent to a closed local port, so it fails at once instead of quietly using an untrusted network.
+/// sent to a closed local port, so it fails at once instead of quietly using an untrusted network. Requests to
+/// this phone itself (a SecuRDP app link at 127.0.0.1) never touch the network, so they always go; requests to
+/// your own Redlib instance also get the SecuRDP key, when one is set.
 class GuardedHttp extends HttpOverrides {
   static const blockedProxy = 'PROXY 127.0.0.1:9';
 
   /// The proxy rule for one request (the gate itself).
-  static String proxyFor(Uri _) => NetGuard.paused ? blockedProxy : 'DIRECT';
+  static String proxyFor(Uri u) =>
+      NetGuard.paused && !(u.host == '127.0.0.1' || u.host == 'localhost') ? blockedProxy : 'DIRECT';
 
   @override
-  HttpClient createHttpClient(SecurityContext? context) => super.createHttpClient(context)..findProxy = proxyFor;
+  HttpClient createHttpClient(SecurityContext? context) =>
+      KeyedHttpClient(super.createHttpClient(context)..findProxy = proxyFor);
+}
+
+/// An [HttpClient] that adds [RedlibConfig.headersFor] (the SecuRDP key) to requests for your own instance.
+class KeyedHttpClient implements HttpClient {
+  final HttpClient _c;
+  KeyedHttpClient(this._c);
+
+  Future<HttpClientRequest> _keyed(Future<HttpClientRequest> f) async {
+    final r = await f;
+    RedlibConfig.headersFor(r.uri).forEach(r.headers.set);
+    return r;
+  }
+
+  @override
+  Future<HttpClientRequest> open(String method, String host, int port, String path) => _keyed(_c.open(method, host, port, path));
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) => _keyed(_c.openUrl(method, url));
+  @override
+  Future<HttpClientRequest> get(String host, int port, String path) => _keyed(_c.get(host, port, path));
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) => _keyed(_c.getUrl(url));
+  @override
+  Future<HttpClientRequest> post(String host, int port, String path) => _keyed(_c.post(host, port, path));
+  @override
+  Future<HttpClientRequest> postUrl(Uri url) => _keyed(_c.postUrl(url));
+  @override
+  Future<HttpClientRequest> put(String host, int port, String path) => _keyed(_c.put(host, port, path));
+  @override
+  Future<HttpClientRequest> putUrl(Uri url) => _keyed(_c.putUrl(url));
+  @override
+  Future<HttpClientRequest> delete(String host, int port, String path) => _keyed(_c.delete(host, port, path));
+  @override
+  Future<HttpClientRequest> deleteUrl(Uri url) => _keyed(_c.deleteUrl(url));
+  @override
+  Future<HttpClientRequest> head(String host, int port, String path) => _keyed(_c.head(host, port, path));
+  @override
+  Future<HttpClientRequest> headUrl(Uri url) => _keyed(_c.headUrl(url));
+  @override
+  Future<HttpClientRequest> patch(String host, int port, String path) => _keyed(_c.patch(host, port, path));
+  @override
+  Future<HttpClientRequest> patchUrl(Uri url) => _keyed(_c.patchUrl(url));
+
+  @override
+  bool get autoUncompress => _c.autoUncompress;
+  @override
+  set autoUncompress(bool v) => _c.autoUncompress = v;
+  @override
+  Duration? get connectionTimeout => _c.connectionTimeout;
+  @override
+  set connectionTimeout(Duration? v) => _c.connectionTimeout = v;
+  @override
+  Duration get idleTimeout => _c.idleTimeout;
+  @override
+  set idleTimeout(Duration v) => _c.idleTimeout = v;
+  @override
+  int? get maxConnectionsPerHost => _c.maxConnectionsPerHost;
+  @override
+  set maxConnectionsPerHost(int? v) => _c.maxConnectionsPerHost = v;
+  @override
+  String? get userAgent => _c.userAgent;
+  @override
+  set userAgent(String? v) => _c.userAgent = v;
+  @override
+  void addCredentials(Uri url, String realm, HttpClientCredentials credentials) => _c.addCredentials(url, realm, credentials);
+  @override
+  void addProxyCredentials(String host, int port, String realm, HttpClientCredentials credentials) =>
+      _c.addProxyCredentials(host, port, realm, credentials);
+  @override
+  set authenticate(Future<bool> Function(Uri url, String scheme, String? realm)? f) => _c.authenticate = f;
+  @override
+  set authenticateProxy(Future<bool> Function(String host, int port, String scheme, String? realm)? f) => _c.authenticateProxy = f;
+  @override
+  set badCertificateCallback(bool Function(X509Certificate cert, String host, int port)? callback) =>
+      _c.badCertificateCallback = callback;
+  @override
+  set connectionFactory(Future<ConnectionTask<Socket>> Function(Uri url, String? proxyHost, int? proxyPort)? f) =>
+      _c.connectionFactory = f;
+  @override
+  set findProxy(String Function(Uri url)? f) => _c.findProxy = f;
+  @override
+  set keyLog(Function(String line)? callback) => _c.keyLog = callback;
+  @override
+  void close({bool force = false}) => _c.close(force: force);
 }
 
 /// Back on screen: check the network again. A check made in the background couldn't see the Wi-Fi name, and

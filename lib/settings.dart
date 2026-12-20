@@ -18,6 +18,7 @@ import 'clean_image.dart';
 import 'saved.dart';
 import 'saved_ui.dart';
 import 'net_ui.dart';
+import 'own_redlib_ui.dart';
 import 'reddit_login.dart';
 import 'package:flutter/material.dart';
 import 'glass.dart';
@@ -585,20 +586,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 content: Column(mainAxisSize: MainAxisSize.min, children: [
                   for (final d in RedlibConfig.defaults)
                     ListTile(dense: true, title: Text(d), onTap: () => Navigator.pop(ctx, d)),
-                  TextField(controller: c, decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Custom https://… URL')),
+                  TextField(controller: c, decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Custom https://… URL',
+                      helperText: 'Your own Redlib through a SecuRDP app link: http://127.0.0.1:<port>', helperMaxLines: 2)),
                 ]),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
                   FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
                 ],
               ));
-              if (v != null && v.trim().startsWith('https://')) {
+              if (v != null && RedlibConfig.validInstance(v)) {
                 RedlibConfig.preferred.value = v.trim().replaceAll(RegExp(r'/+$'), '');
                 await RedlibConfig.save();
               }
             },
           ),
         ),
+        const OwnRedlibTiles(),
         const _Head('Troubleshooting', Icons.build_outlined),
         ListTile(
           key: const Key('server-status'),

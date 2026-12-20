@@ -34,11 +34,24 @@ class RedlibConfig {
   static final enabled = ValueNotifier<bool>(true);
   static final rssEnabled = ValueNotifier<bool>(true);
 
+  /// Your own instance only (a SecuRDP app link): never fall back to the public instances.
+  static final onlyOwn = ValueNotifier<bool>(true);
+
+  /// Load Reddit's pictures and videos through your own instance too, not straight from Reddit. Off by default.
+  static final mediaVia = ValueNotifier<bool>(false);
+
+  /// SecuRDP's app-link key, for links set to "Only apps I allow"; sent as [keyHeader] to your own instance only.
+  static final key = ValueNotifier<String?>(null);
+  static const keyHeader = 'X-SecuRDP-Key';
+
   static Future<void> load() async {
     final sp = await SharedPreferences.getInstance();
     preferred.value = sp.getString('redlibInstance') ?? defaults.first;
     enabled.value = sp.getBool('redlibOn') ?? true;
     rssEnabled.value = sp.getBool('rssOn') ?? true;
+    onlyOwn.value = sp.getBool('redlibOnlyOwn') ?? true;
+    mediaVia.value = sp.getBool('redlibMedia') ?? false;
+    key.value = sp.getString('securdpKey');
   }
 
   static Future<void> save() async {
@@ -46,10 +59,47 @@ class RedlibConfig {
     await sp.setString('redlibInstance', preferred.value);
     await sp.setBool('redlibOn', enabled.value);
     await sp.setBool('rssOn', rssEnabled.value);
+    await sp.setBool('redlibOnlyOwn', onlyOwn.value);
+    await sp.setBool('redlibMedia', mediaVia.value);
+    final k = key.value;
+    k == null ? await sp.remove('securdpKey') : await sp.setString('securdpKey', k);
+  }
+
+  /// A plain-http address on this phone (127.0.0.1 or localhost): a SecuRDP app link's end of the tunnel. The
+  /// only plain-http addresses Hobees accepts (and the only ones Android lets it use).
+  static bool isLoopback(String url) {
+    final u = Uri.tryParse(url.trim());
+    return u != null && u.scheme == 'http' && (u.host == '127.0.0.1' || u.host == 'localhost') && u.hasPort;
+  }
+
+  /// Whether [url] is acceptable as the preferred instance: https, or a loopback app link with its port.
+  static bool validInstance(String url) => url.trim().startsWith('https://') || isLoopback(url);
+
+  /// The preferred instance is your own, through a SecuRDP app link.
+  static bool get own => isLoopback(preferred.value);
+
+  /// Only your own instance is used.
+  static bool get onlyThis => own && onlyOwn.value;
+
+  /// Pictures and videos come through your own instance.
+  static bool get mediaThrough => own && mediaVia.value;
+
+  /// [u] goes to your own instance.
+  static bool isOwnUrl(Uri u) {
+    if (!own) return false;
+    final p = Uri.parse(preferred.value.trim());
+    return u.scheme == p.scheme && u.host == p.host && u.port == p.port;
+  }
+
+  /// The SecuRDP key header for a request to [u], when one is set and [u] is your own instance.
+  static Map<String, String> headersFor(Uri u) {
+    final k = key.value;
+    return k != null && k.isNotEmpty && isOwnUrl(u) ? {keyHeader: k} : const {};
   }
 
   static List<String> get order {
     final p = preferred.value.replaceAll(RegExp(r'/+$'), '');
+    if (onlyThis) return [p];
     return [p, ...defaults.where((d) => d != p)];
   }
 }
@@ -87,7 +137,8 @@ String _unhtml(String s) => s
 
 Future<http.Response> _get(Uri u, String ua, String accept, {Duration limit = const Duration(seconds: 20), String? cookie}) async {
   try {
-    return await http.get(u, headers: {'User-Agent': ua, 'Accept': accept, 'Cookie': ?cookie}).timeout(limit);
+    return await http.get(u, headers: {'User-Agent': ua, 'Accept': accept, 'Cookie': ?cookie, ...RedlibConfig.headersFor(u)})
+        .timeout(limit);
   } on TimeoutException {
     throw PublicFail('timed out', 'No response in ${limit.inSeconds} s from ${u.host}');
   } catch (e) {
@@ -106,7 +157,7 @@ void _check(http.Response r, Uri u) {
 void _media(Map<String, dynamic> d, String? link, String? thumb) {
   if (thumb != null && thumb.isNotEmpty) {
     d['thumbnail'] = thumb;
-    d['preview'] = {
+    d['preview'] = <String, dynamic>{
       'images': [
         {'source': {'url': thumb}, 'resolutions': []}
       ]
@@ -179,8 +230,14 @@ class RedditRss {
 }
 
 class Redlib {
-  static String _abs(String base, String p) {
+  /// Redlib's media paths that it serves itself, from Reddit's own media servers.
+  static final _proxied = RegExp(r'^/(img|preview|thumb|vid)/');
+
+  /// The full address of [p] from [base]'s page. Reddit's media goes straight to Reddit, unless [via] (your own
+  /// instance with "pictures and videos through it" on), when it stays on the instance.
+  static String _abs(String base, String p, {bool via = false}) {
     p = _unhtml(p);
+    if (via && _proxied.hasMatch(p)) return '$base$p';
     if (p.startsWith('/img/')) return 'https://i.redd.it/${p.substring(5)}';
     if (p.startsWith('/preview/pre/')) return 'https://preview.redd.it/${p.substring(13)}';
     if (p.startsWith('/preview/external-pre/')) return 'https://external-preview.redd.it/${p.substring(22)}';
@@ -208,6 +265,7 @@ class Redlib {
   static PublicPage parse(String base, String html, String name) {
     final rows = <Map<String, dynamic>>[];
     final host = Uri.parse(base).host;
+    final via = RedlibConfig.mediaThrough && RedlibConfig.isOwnUrl(Uri.parse(base));
     // Split at each post's own div only, not at the post_media_content / post_score divs inside it.
     for (final b0 in html.split(RegExp(r'<div class="post(?=[ "])')).skip(1)) {
       // "post", "post stickied", and on NSFW pages "post post_blurred" (any extra classes are fine).
@@ -237,14 +295,22 @@ class Redlib {
       final thumb = RegExp(r'src="(/thumb/[^"]+|/preview/[^"]+)"').firstMatch(mb)?.group(1);
       final gallery = mb.contains('<span>gallery</span>');
       if (vid != null) {
-        _media(d, _abs(base, vid), poster == null ? null : _abs(base, poster));
+        _media(d, _abs(base, vid, via: via), poster == null ? null : _abs(base, poster, via: via));
+        final vm = RegExp(r'^/vid/([A-Za-z0-9]+)/').firstMatch(vid);
+        if (via && vm != null) {
+          // Played through the instance: its HLS copy (with sound) first, its MP4 as the backup.
+          (d['preview'] as Map? ?? (d['preview'] = <String, dynamic>{}))['reddit_video_preview'] = {
+            'fallback_url': '$base${_unhtml(vid)}',
+            'hls_url': '$base/hls/${vm.group(1)}/HLSPlaylist.m3u8',
+          };
+        }
       } else if (img != null) {
-        final u = _abs(base, img);
+        final u = _abs(base, img, via: via);
         _media(d, u, u);
       } else if (gallery) {
-        _media(d, 'https://www.reddit.com/gallery/$id', thumb == null ? null : _abs(base, thumb));
+        _media(d, 'https://www.reddit.com/gallery/$id', thumb == null ? null : _abs(base, thumb, via: via));
       } else if (thumb != null) {
-        _media(d, null, _abs(base, thumb));
+        _media(d, null, _abs(base, thumb, via: via));
       }
       rows.add(d);
     }
@@ -263,6 +329,12 @@ class Redlib {
 
   /// One instance's time limit, and when to stop trying further ones: a stalled one shouldn't hold the page.
   static const instanceLimit = Duration(seconds: 8), budget = Duration(seconds: 16);
+
+  /// Your own instance's time limit: it goes through a tunnel to your home connection, then on to Reddit.
+  static const ownLimit = Duration(seconds: 20);
+
+  /// Why your own instance failed when its SecuRDP link is down, or refused Hobees' key.
+  static const notConnected = 'secure path not connected', keyRefused = 'SecuRDP refused the key';
 
   /// Tries the preferred instance, then the next ones, until one returns a real listing or [budget] is used up.
   static Future<PublicPage> page(String name, String? after, String ua) => _listing('/user/$name/submitted', name, after, ua);
@@ -287,8 +359,20 @@ class Redlib {
     for (final base in order) {
       if (sw.elapsed > budget) break;
       final u = Uri.parse('$base$path').replace(queryParameters: {'sort': 'new', 'after': ?after});
+      final mine = RedlibConfig.isOwnUrl(u);
       try {
-        final r = await _get(u, ua, 'text/html', limit: instanceLimit, cookie: prefs);
+        final http.Response r;
+        try {
+          r = await _get(u, ua, 'text/html', limit: mine ? ownLimit : instanceLimit, cookie: prefs);
+        } on PublicFail catch (e) {
+          // Your own instance: a refused, reset or empty connection is the SecuRDP link being down.
+          if (mine && e.why == 'network error') throw PublicFail(notConnected, e.detail);
+          rethrow;
+        }
+        if (mine && r.statusCode == 403 && r.headers['x-securdp'] == 'key-refused') {
+          throw PublicFail(keyRefused, 'from $u');
+        }
+        if (mine && r.statusCode == 200 && r.body.isEmpty) throw PublicFail(notConnected, 'empty reply from $u');
         _check(r, u);
         if (Redlib.isChallenge(r.body)) {
           throw PublicFail('bot check page', 'from $u\n${_snip(r.body)}');
@@ -304,6 +388,8 @@ class Redlib {
         _good = base;
         return p;
       } on PublicFail catch (e) {
+        // Only your own instance: say what went wrong with it (not connected, key refused, …), not "all failed".
+        if (RedlibConfig.onlyThis) throw PublicFail(e.why, '${Uri.parse(base).host}: ${e.detail}');
         fails.add('${Uri.parse(base).host}: ${e.why}');
       }
     }

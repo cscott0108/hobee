@@ -99,12 +99,14 @@ Today: `lib/download.dart` saves straight to public `Pictures/` / `Movies/` via 
 - **Opt-in with a warning:** Reddit intends apps to use its official API login, so a website session in an app may break when Reddit changes its site, and could get the account flagged. Show this before the first login. The no-login path (Following, Deep Search) stays the default and the fallback when the session fails.
 - Tests: cookie stored/cleared, requests carry the cookie and the Hobees User-Agent, fallback to no-login on 401/403.
 
-## Phase 8 – Secure path through SecuRDP (proxy)
-Needs the SecuRDP side first (planned in that project): an opt-in "Internet proxy" hub service reached through an App link at `127.0.0.1:<port>` on the phone, a standard HTTP proxy (CONNECT for HTTPS), app-link key accepted as `Proxy-Authorization: Basic`, 502/503 when the path is down, and a health check.
-- Settings → Network → Proxy: off, or HTTP proxy host:port (default `127.0.0.1`) with the optional app-link key. Works with any HTTP proxy, not only SecuRDP.
-- Adds *Secure path* as a choice for untrusted Wi-Fi (and mobile data) next to Phase 5's Pause / Mobile data / Allow. Fail closed: if the path is down, downloads pause with "Secure path not connected" (open SecuRDP / use this network once); never a silent fallback.
-- Covers Dart networking (`HttpOverrides` → `findProxy`, credentials for 407), video playback (Android-side proxy for ExoPlayer) and the background refresh. "Test connection" button.
-- Tests: proxy selection per network, 407/502/503 handling, no direct connections while the secure path is required.
+## Phase 8 – Own Redlib through a SecuRDP app link
+Rescoped 2026-12-20: the Internet proxy plan is dropped for now. Redlib runs on the always-on hub PC (loopback `127.0.0.1:8081`), and SecuRDP's existing hub web page + app link carry it to the phone (`http://127.0.0.1:<port>`). No SecuRDP code changes.
+- Plain http is allowed only to `127.0.0.1` / `localhost` (network security config); Settings accepts such an address as the Redlib instance. Wi-Fi safety's pause never blocks it (it doesn't touch the network).
+- "Use only my Redlib" (on by default): no fallback to public instances; a refused, reset or empty connection is "Secure path not connected".
+- "Pictures and videos through my Redlib" (off by default): Reddit media (`/img/`, `/preview/`, `/thumb/`, `/vid/` + `/hls/`) stays on the instance instead of going straight to Reddit. The switch explains the trade-offs.
+- SecuRDP key for "Only apps I allow": asked once with `app.securdp.action.REQUEST_LINK_KEY`, sent as `X-SecuRDP-Key` to the own instance only (Dart HTTP, images, video player); `403` + `X-SecuRDP: key-refused` is shown as such.
+- The mirror pass asks the own instance at half the public pace and stops at once when the link is down. Server status checks `/settings` (tunnel) then a listing (Reddit).
+- Later, only if needed: an allow-list CONNECT proxy (archives, i.imgur.com, RedGIFs, Reddit media, web.archive.org, GitHub) for privacy on untrusted Wi-Fi. Nothing there is blocked today.
 
 ## Already present (verify only)
 - Image duplicate hiding: exact URL plus 64-bit dHash (`lib/dedupe.dart`) works. Confirm it runs on the Following feed. Video duplicates are handled in Phase 3.
