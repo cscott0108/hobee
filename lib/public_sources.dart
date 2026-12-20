@@ -267,8 +267,8 @@ class Redlib {
   /// Tries the preferred instance, then the next ones, until one returns a real listing or [budget] is used up.
   static Future<PublicPage> page(String name, String? after, String ua) => _listing('/user/$name/submitted', name, after, ua);
 
-  /// Newest posts of r/[sub] (first page), to see which archive posts are still up.
-  static Future<PublicPage> subNew(String sub, String ua) => _listing('/r/$sub/new', '', null, ua);
+  /// Newest posts of r/[sub] (the first page, or the page after post [after]).
+  static Future<PublicPage> subNew(String sub, String ua, {String? after}) => _listing('/r/$sub/new', '', after, ua);
 
   /// The instance that last served a real listing; tried first next time, so a run of requests doesn't keep
   /// knocking on instances that refuse.
