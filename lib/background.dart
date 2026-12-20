@@ -7,6 +7,7 @@ import 'package:workmanager/workmanager.dart';
 import 'app_active.dart';
 import 'following.dart';
 import 'pace_log.dart';
+import 'public_sources.dart' show RedlibConfig;
 import 'follows.dart';
 import 'net_guard.dart';
 import 'space.dart';
@@ -179,6 +180,11 @@ class BackgroundRefresh {
         if (n > 0) posts += n;
         if (n < 0 || !Following.refreshing(src)) break;
       }
+      // The archive is behind: the mirror pass the foreground refresher would run (top pages' newest posts from
+      // a Redlib mirror), in whatever time this run has left.
+      if (now().isBefore(end) && Following.takeMirrorTurn(src)) {
+        await Following.mirrorTop(src, until: end, keepGoing: () async => !await AppActive.openElsewhere(now: now));
+      }
       await _noteRun(start, minutes: now().difference(start).inMinutes, checked: Following.checksDone - checks, posts: posts);
     } finally {
       await sp.remove(runningKey);
@@ -198,6 +204,7 @@ void backgroundDispatcher() {
       final sp = await SharedPreferences.getInstance();
       BackgroundRefresh.readPrefs(sp); // the chosen interval sizes each entry's rest
       await Following.loadPrefs(); // "Faster Following updates" applies here too
+      await RedlibConfig.load(); // the mirror pass uses your chosen Redlib instance and on/off setting
       // Wi-Fi safety: only on the connection last seen trusted (or mobile data if allowed). Never reads the
       // Wi-Fi name in the background, so no 'location all the time' permission.
       if (!await NetGuard.backgroundOk()) {
