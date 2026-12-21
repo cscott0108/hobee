@@ -55,6 +55,10 @@ class RedlibConfig {
   /// Your own instance: which pages the mirror pass keeps fresh (Settings → Redlib → Keep fresh).
   static final keepFresh = ValueNotifier<KeepFresh>(KeepFresh.rotation);
 
+  /// Your own instance: 3 s between mirror requests while your pages catch up, instead of 10 s. Off by default;
+  /// turns itself off at the first rate limit (HTTP 429).
+  static final fastCatchUp = ValueNotifier<bool>(false);
+
   /// SecuRDP's app-link key, for links set to "Only apps I allow"; sent as [keyHeader] to your own instance only.
   static final key = ValueNotifier<String?>(null);
   static const keyHeader = 'X-SecuRDP-Key';
@@ -68,6 +72,7 @@ class RedlibConfig {
     mediaVia.value = sp.getBool('redlibMedia') ?? false;
     final kf = sp.getString('redlibKeepFresh');
     keepFresh.value = KeepFresh.values.firstWhere((v) => v.name == kf, orElse: () => KeepFresh.rotation);
+    fastCatchUp.value = sp.getBool('redlibFastCatchUp') ?? false;
     key.value = sp.getString('securdpKey');
   }
 
@@ -79,6 +84,7 @@ class RedlibConfig {
     await sp.setBool('redlibOnlyOwn', onlyOwn.value);
     await sp.setBool('redlibMedia', mediaVia.value);
     await sp.setString('redlibKeepFresh', keepFresh.value.name);
+    await sp.setBool('redlibFastCatchUp', fastCatchUp.value);
     final k = key.value;
     k == null ? await sp.remove('securdpKey') : await sp.setString('securdpKey', k);
   }

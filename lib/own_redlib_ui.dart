@@ -107,6 +107,24 @@ class OwnRedlibTiles extends StatelessWidget {
               ),
             ),
             ValueListenableBuilder(
+              valueListenable: RedlibConfig.fastCatchUp,
+              builder: (context, on, _) => SwitchListTile(
+                key: const Key('redlib-fast'),
+                secondary: const Icon(Icons.speed),
+                title: const Text('Fast catch-up (3 s)'),
+                subtitle: Text(on
+                    ? 'On: 3 s between requests while your pages catch up, 10 s once they have. Turns itself off '
+                        'if Reddit rate-limits your Redlib.'
+                    : 'Off: 10 s between requests. Faster puts your Redlib server and home IP at risk.'),
+                value: on,
+                onChanged: (v) async {
+                  if (v && !await _confirmFast(context)) return;
+                  RedlibConfig.fastCatchUp.value = v;
+                  await RedlibConfig.save();
+                },
+              ),
+            ),
+            ValueListenableBuilder(
               valueListenable: RedlibConfig.key,
               builder: (_, k, _) => ListTile(
                 key: const Key('securdp-key'),
@@ -122,6 +140,29 @@ class OwnRedlibTiles extends StatelessWidget {
           ]);
         },
       );
+
+  static const fastWarning =
+      'Asking every 3 seconds puts your Redlib server and your home IP at risk of being shut out: Reddit may '
+      'rate-limit or block your home address. That stops your Redlib (Hobees then has only the archive), and '
+      'can affect Reddit for everything on your home network.\n\n'
+      'To keep the risk down, Hobees:\n'
+      '• uses 3 s only while your pages are catching up, and goes back to 10 s once they have;\n'
+      '• at the first rate limit (HTTP 429), waits a minute, goes back to 10 s and turns this off;\n'
+      '• stops at once when the SecuRDP link is down.';
+
+  static Future<bool> _confirmFast(BuildContext context) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Fast catch-up?'),
+          content: const SingleChildScrollView(child: Text(fastWarning)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Turn on')),
+          ],
+        ),
+      ) ??
+      false;
 
   static Future<void> _ask(BuildContext context) async {
     final why = await SecuRdp.requestKey();

@@ -176,13 +176,15 @@ class LoadStatusLine extends StatelessWidget {
 }
 
 /// Whether the Following line says why an update stopped (a failed batch, or your SecuRDP link down or refusing
-/// the key during a mirror pass): the bar keeps it up instead of "Done", so you see why.
+/// the key during a mirror pass) or slowed down (a rate limit turned Fast catch-up off): the bar keeps it up
+/// instead of "Done", so you see why.
 @visibleForTesting
 bool stoppedLine(String? line) =>
     line != null &&
     (line.startsWith('Update stopped') ||
         line.contains('Secure path not connected') ||
-        line.contains('SecuRDP refused the key'));
+        line.contains('SecuRDP refused the key') ||
+        line.contains('Fast catch-up turned off'));
 
 /// The bar's text. [newest]: the newest post's created_utc (seconds), for "newest 2h ago" once done.
 @visibleForTesting

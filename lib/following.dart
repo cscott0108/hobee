@@ -530,6 +530,10 @@ class Following {
   /// Listing pages read back per pass for those other pages (your favourites get [mirrorDepth]).
   static const mirrorRestDepth = 2;
 
+  /// Your own instance with Fast catch-up on: the pause while your favourites are catching up (the normal one
+  /// for your own instance is twice [mirrorGap]). Test seam.
+  static Duration mirrorFastGap = const Duration(seconds: 3);
+
   /// Pause between mirror requests, so one volunteer-run mirror isn't hammered.
   static Duration mirrorGap = const Duration(seconds: 5);
 
@@ -624,8 +628,13 @@ class Following {
     final pages = [...top, for (var k = 0; k < restCount; k++) others[(start + k) % others.length]];
     String? nextKey; // the page the next pass starts the rotation at
     var added = 0, inRow = 0, i = 0, requests = 0, slowed = 0;
-    // Your own instance asks Reddit from your home connection: half the pace of a public one.
-    var gap = RedlibConfig.own ? mirrorGap * 2 : mirrorGap, stopped = false, down = false;
+    // Your own instance asks Reddit from your home connection: half the pace of a public one. With Fast
+    // catch-up on, 3 s while your favourites are catching up (the last pass had to go back on some of them).
+    final ownGap = mirrorGap * 2;
+    var fast = RedlibConfig.own && RedlibConfig.fastCatchUp.value && (await Db.cursor('mirror_caught|$source')).$1 != '1';
+    var gap = RedlibConfig.own ? (fast ? mirrorFastGap : ownGap) : mirrorGap, stopped = false, down = false;
+    final gap0 = gap;
+    var deep = false, fastOff = false; // a favourite needed more than one listing page; a 429 turned Fast catch-up off
     var why = ''; // the last failure, for the pace log (instance hosts and reasons only, no page names)
     Future<bool> mayAsk() async {
       if (until != null && DateTime.now().isAfter(until)) return false;
@@ -650,6 +659,7 @@ class Following {
           stopped = true;
           break;
         }
+        if (depth > 1 && !rest) deep = true;
         followingStatus.value = 'Archive is behind · newest posts from a Redlib mirror: $i of ${pages.length}'
             '${depth > 1 ? ' (going back, page $depth)' : ''}';
         PublicPage pg;
@@ -666,9 +676,18 @@ class Following {
           }
           inRow++;
           if (RegExp(r'\b429\b').hasMatch('$e ${e is PublicFail ? e.detail : ''}')) {
-            // Too many requests: wait, and ask more slowly from now on.
+            // Too many requests: wait, and ask more slowly from now on. Fast catch-up goes back to the normal
+            // pace and turns itself off, so it doesn't happen again.
             slowed++;
-            gap *= 2;
+            if (fast) {
+              fast = false;
+              fastOff = true;
+              gap = ownGap;
+              RedlibConfig.fastCatchUp.value = false;
+              await RedlibConfig.save();
+            } else {
+              gap *= 2;
+            }
             await Future<void>.delayed(mirrorSlow);
           }
           break; // this page is done for this pass; what it read so far is still marked below
@@ -710,7 +729,10 @@ class Following {
       if (rest && !stopped && !down) nextKey = others[(others.indexOf(f) + 1) % others.length].key;
     }
     if (nextKey != null) await Db.setCursor('mirror_next|$source', nextKey);
-    PaceLog.marker('mirror', 'asked=$i;of=${pages.length};rest=$restCount;requests=$requests;posts=$added;slowed=$slowed;'
+    // Caught up: every favourite needed just its newest listing page, with no rate limit. The next pass then goes
+    // at the normal pace.
+    if (!stopped && !down) await Db.setCursor('mirror_caught|$source', !deep && slowed == 0 && inRow < mirrorGiveUp ? '1' : '0');
+    PaceLog.marker('mirror', 'asked=$i;of=${pages.length};rest=$restCount;gap_ms=${gap0.inMilliseconds};requests=$requests;posts=$added;slowed=$slowed;fast_off=$fastOff;'
             'stopped=$stopped;down=$down;gave_up=${inRow >= mirrorGiveUp}${why.isEmpty ? '' : ';why=$why'}')
         .ignore();
     followingStatus.value = down
@@ -724,6 +746,7 @@ class Following {
             : restCount == 0
                 ? 'Archive is behind · checked your top ${top.length} through a Redlib mirror'
                 : 'Archive is behind · checked your top ${top.length} and $restCount more through your Redlib';
+    if (fastOff) followingStatus.value = '${followingStatus.value} · rate-limited: Fast catch-up turned off, back to 10 s';
     return added;
   }
 
