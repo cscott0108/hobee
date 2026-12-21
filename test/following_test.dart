@@ -121,6 +121,36 @@ void main() {
     expect(await posts(), greaterThan(0));
   });
 
+  test('archive down (HTTP 5xx): the round stops, the pages wait without failing, and the next round asks them', () async {
+    Following.outageAfter = 2;
+    addTearDown(() => Following.outageAfter = 5);
+    Following.budget = 10;
+    var down = true;
+    final asked = <String>[];
+    Following.fetchPage = (f, {after, before, limit = 100}) {
+      asked.add(f.label);
+      if (down) throw Exception('server error (HTTP 530)');
+      return fake.page(f, after: after, before: before, limit: limit);
+    };
+    await Following.fetchMore(src, now: t0);
+    expect(asked, hasLength(2), reason: 'stops after outageAfter server errors in a row');
+    expect(Following.archiveDown.value, '530');
+    expect(followingStatus.value, contains('Arctic Shift is down (HTTP 530) · 4 pages wait for it'));
+    expect(followingStatus.value, isNot(contains('failed')));
+    expect(Following.refreshing(src), isFalse, reason: 'no more asking this round');
+    expect((await Following.statesOf(pid)).values.every((s) => s.fails == 0), isTrue, reason: 'not the pages\' fault');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect((await PaceLog.all()).lastWhere((e) => e.kind == 'round_end').note, contains('archive_down=530;waiting=4'));
+
+    // It's back: the next round asks every page it missed.
+    down = false;
+    asked.clear();
+    await Following.fetchMore(src, fromStart: true, now: t0.add(const Duration(minutes: 1)));
+    expect(asked.toSet(), {'r/aa', 'r/bb', 'r/cc', 'u/ddd'});
+    expect(Following.archiveDown.value, isNull);
+    expect(await posts(), greaterThan(0));
+  });
+
   test('refresh of an entry with posts asks for a small page of newer posts only', () async {
     Following.budget = 10;
     Following.refreshSize = 1;

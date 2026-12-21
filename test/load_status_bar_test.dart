@@ -50,6 +50,7 @@ void main() {
     expect(stoppedLine('Archive is behind · checked your top 30 through a Redlib mirror'), isFalse);
     expect(stoppedLine(null), isFalse);
     expect(stoppedLine('Archive is behind · checked your top 30 and 40 more through your Redlib · rate-limited: Fast catch-up turned off, back to 10 s'), isTrue);
+    expect(stoppedLine('Arctic Shift is down (HTTP 530) · 320 pages wait for it, checked first on the next refresh'), isTrue);
   });
 
   test('the top bar gets a shorter line', () {
