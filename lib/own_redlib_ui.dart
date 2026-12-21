@@ -106,6 +106,33 @@ class OwnRedlibTiles extends StatelessWidget {
                 ),
               ),
             ),
+            ListenableBuilder(
+              listenable: Listenable.merge([RedlibConfig.catchUpOnce, RedlibConfig.keepFresh]),
+              builder: (_, _) {
+                final on = RedlibConfig.catchUpOnce.value;
+                return ListTile(
+                  key: const Key('redlib-catch-up'),
+                  leading: const Icon(Icons.fast_forward_outlined),
+                  title: const Text('Catch up once'),
+                  subtitle: Text(on
+                      ? 'Waiting for the next pass: it checks every page, then goes back to '
+                          '${keepFreshLabel[RedlibConfig.keepFresh.value]}. Pull to refresh to start it.'
+                      : 'One pass through every page, then back to Keep fresh as set. Starts with the next refresh, '
+                          'without the 30-minute wait.'),
+                  trailing: on
+                      ? TextButton(
+                          key: const Key('redlib-catch-up-cancel'),
+                          onPressed: () => RedlibConfig.setCatchUpOnce(false),
+                          child: const Text('Cancel'),
+                        )
+                      : FilledButton.tonal(
+                          key: const Key('redlib-catch-up-go'),
+                          onPressed: () => RedlibConfig.setCatchUpOnce(true),
+                          child: const Text('Catch up'),
+                        ),
+                );
+              },
+            ),
             ValueListenableBuilder(
               valueListenable: RedlibConfig.fastCatchUp,
               builder: (context, on, _) => SwitchListTile(

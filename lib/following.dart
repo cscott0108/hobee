@@ -581,11 +581,12 @@ class Following {
       Db.setCursor('mirror|${_unitKey(source, f)}', jsonEncode({'t': top, 'b': bottom, 'id': bottomId}));
 
   /// Whether [source] should get a mirror pass now: the archive is behind, Redlib is on, and the last pass was
-  /// over [mirrorEvery] ago.
+  /// over [mirrorEvery] ago (or a catch-up is waiting on your own instance, which doesn't wait).
   @visibleForTesting
   static bool mirrorWanted(String source, {DateTime? now}) {
     final d = ArchiveLag.behind.value;
     if (d == null || d < ArchiveLag.threshold || !RedlibConfig.enabled.value) return false;
+    if (RedlibConfig.own && RedlibConfig.catchUpOnce.value) return true;
     final last = _mirrorAt[source];
     return last == null || (now ?? DateTime.now()).difference(last) >= mirrorEvery;
   }
@@ -615,8 +616,9 @@ class Following {
     }
     top = top.take(mirrorMax).toList();
     // Your own instance can do more than the top pages (Settings → Redlib → Keep fresh): the others take turns,
-    // in a fixed order, starting where the last pass stopped.
-    final keep = RedlibConfig.own ? RedlibConfig.keepFresh.value : KeepFresh.favourites;
+    // in a fixed order, starting where the last pass stopped. Catch up once: every page this pass only.
+    final once = RedlibConfig.own && await RedlibConfig.catchUpPending();
+    final keep = !RedlibConfig.own ? KeepFresh.favourites : (once ? KeepFresh.all : RedlibConfig.keepFresh.value);
     final inTop = {for (final f in top) f.key};
     final others = keep == KeepFresh.favourites
         ? <Follow>[]
@@ -663,7 +665,7 @@ class Following {
           break;
         }
         if (depth > 1 && !rest) deep = true;
-        followingStatus.value = 'Archive is behind · newest posts from a Redlib mirror: $i of ${pages.length}'
+        followingStatus.value = '${once ? 'Archive is behind · catching up: $i of ${pages.length} pages through your Redlib' : 'Archive is behind · newest posts from a Redlib mirror: $i of ${pages.length}'}'
             '${depth > 1 ? ' (going back, page $depth)' : ''}';
         PublicPage pg;
         try {
@@ -735,13 +737,18 @@ class Following {
     // Caught up: every favourite needed just its newest listing page, with no rate limit. The next pass then goes
     // at the normal pace.
     if (!stopped && !down) await Db.setCursor('mirror_caught|$source', !deep && slowed == 0 && inRow < mirrorGiveUp ? '1' : '0');
-    PaceLog.marker('mirror', 'asked=$i;of=${pages.length};rest=$restCount;gap_ms=${gap0.inMilliseconds};requests=$requests;posts=$added;slowed=$slowed;fast_off=$fastOff;'
+    // Catch up once is done only when every page was asked; cut short, the next pass tries again.
+    final caughtUp = once && !stopped && !down && inRow < mirrorGiveUp && i == pages.length;
+    if (caughtUp) await RedlibConfig.setCatchUpOnce(false);
+    PaceLog.marker('mirror', 'asked=$i;of=${pages.length};rest=$restCount;once=$once;gap_ms=${gap0.inMilliseconds};requests=$requests;posts=$added;slowed=$slowed;fast_off=$fastOff;'
             'stopped=$stopped;down=$down;gave_up=${inRow >= mirrorGiveUp}${why.isEmpty ? '' : ';why=$why'}')
         .ignore();
     followingStatus.value = down
         ? 'Archive is behind · ${why == Redlib.keyRefused ? 'SecuRDP refused the key (Settings → Redlib)' : 'Secure path not connected · open SecuRDP'}'
         : inRow >= mirrorGiveUp
         ? 'Archive is behind · the Redlib mirror refused, so only archive posts for now'
+        : caughtUp
+        ? 'Archive is behind · caught up: checked all ${pages.length} pages through your Redlib'
         : stopped
             ? (restCount == 0
                 ? 'Archive is behind · checked $i of your top ${top.length} through a Redlib mirror'

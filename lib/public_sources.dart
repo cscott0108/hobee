@@ -59,6 +59,22 @@ class RedlibConfig {
   /// turns itself off at the first rate limit (HTTP 429).
   static final fastCatchUp = ValueNotifier<bool>(false);
 
+  /// Your own instance: the next mirror pass checks every page once (Settings → Redlib → Catch up once), then
+  /// Keep fresh goes on as set. Saved on its own, so the background task sees it and can clear it.
+  static final catchUpOnce = ValueNotifier<bool>(false);
+
+  static Future<void> setCatchUpOnce(bool v) async {
+    catchUpOnce.value = v;
+    await (await SharedPreferences.getInstance()).setBool('redlibCatchUpOnce', v);
+  }
+
+  /// Whether a catch-up is waiting, read fresh (the app or the background task may have changed it).
+  static Future<bool> catchUpPending() async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.reload();
+    return catchUpOnce.value = sp.getBool('redlibCatchUpOnce') ?? false;
+  }
+
   /// SecuRDP's app-link key, for links set to "Only apps I allow"; sent as [keyHeader] to your own instance only.
   static final key = ValueNotifier<String?>(null);
   static const keyHeader = 'X-SecuRDP-Key';
@@ -73,6 +89,7 @@ class RedlibConfig {
     final kf = sp.getString('redlibKeepFresh');
     keepFresh.value = KeepFresh.values.firstWhere((v) => v.name == kf, orElse: () => KeepFresh.rotation);
     fastCatchUp.value = sp.getBool('redlibFastCatchUp') ?? false;
+    catchUpOnce.value = sp.getBool('redlibCatchUpOnce') ?? false;
     key.value = sp.getString('securdpKey');
   }
 
@@ -177,13 +194,30 @@ void _check(http.Response r, Uri u) {
   throw PublicFail('unavailable (HTTP ${r.statusCode})', d);
 }
 
+/// The size Redlib gives a post's media: `<svg width="1080px" height="1350px">` around a picture (or a gallery's
+/// thumbnail), `<video … width="720" height="1280">`. Saved as the preview's size, which sets the tile's shape;
+/// without it the grid draws the tile square.
+final _redlibSize = RegExp(r'<(?:svg|video)\b[^>]*?\swidth="(\d+)(?:px)?"\s+height="(\d+)(?:px)?"');
+
+void _size(Map<String, dynamic> d, String html) {
+  final m = _redlibSize.firstMatch(html);
+  if (m == null) return;
+  final w = int.parse(m.group(1)!), h = int.parse(m.group(2)!);
+  if (w <= 0 || h <= 0) return;
+  final pv = (d['preview'] as Map<String, dynamic>?) ?? (d['preview'] = <String, dynamic>{});
+  final imgs = (pv['images'] as List?) ?? (pv['images'] = <dynamic>[<String, dynamic>{'source': <String, dynamic>{}, 'resolutions': []}]);
+  final src = (imgs.first as Map)['source'] as Map;
+  src['width'] = w;
+  src['height'] = h;
+}
+
 /// Fill url / thumbnail / is_gallery / post_hint from a media link.
 void _media(Map<String, dynamic> d, String? link, String? thumb) {
   if (thumb != null && thumb.isNotEmpty) {
     d['thumbnail'] = thumb;
     d['preview'] = <String, dynamic>{
       'images': [
-        {'source': {'url': thumb}, 'resolutions': []}
+        {'source': <String, dynamic>{'url': thumb}, 'resolutions': []}
       ]
     };
   }
@@ -336,6 +370,7 @@ class Redlib {
       } else if (thumb != null) {
         _media(d, null, _abs(base, thumb, via: via));
       }
+      if (d['preview'] != null || d['url'] != null) _size(d, mb);
       rows.add(d);
     }
     final next = RegExp(r'href="\?[^"]*after=(t3_[a-z0-9]+)"').firstMatch(html)?.group(1);
