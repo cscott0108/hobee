@@ -928,9 +928,8 @@ class Following {
           if (checking.value == f.key) checking.value = null;
           await Future.delayed(retryPause);
           return refreshOne(f);
-        } else if (serverDown) {
-          _waiting[source] = (_waiting[source] ?? 0) + 1; // left due: the next round asks again
         } else {
+          // One page failing while the archive answers the others: counted, as any failure.
           failed++;
           checked++;
         }
