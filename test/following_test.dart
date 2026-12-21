@@ -168,6 +168,17 @@ void main() {
     expect(fake.calls, isNotEmpty);
   });
 
+  test('a Redlib pass says how long it has left', () {
+    String left(int done, int total, int elapsedS, int gapS) =>
+        Following.mirrorLeft(done: done, total: total, elapsed: Duration(seconds: elapsedS), gap: Duration(seconds: gapS));
+    expect(left(0, 70, 0, 10), ' · ~19 min left', reason: 'from the pace: 70 x 15.5 s');
+    expect(left(0, 70, 0, 3), ' · ~6 min left', reason: 'Fast catch-up: 70 x 5 s');
+    expect(left(10, 70, 60, 3), ' · ~6 min left', reason: 'from the real time: 6 s a page so far, 60 left');
+    expect(left(60, 70, 360, 3), ' · ~1 min left');
+    expect(left(69, 70, 360, 3), ' · <1 min left');
+    expect(left(70, 70, 360, 3), '');
+  });
+
   test('refresh of an entry with posts asks for a small page of newer posts only', () async {
     Following.budget = 10;
     Following.refreshSize = 1;

@@ -612,6 +612,17 @@ class Following {
     return last == null || (now ?? DateTime.now()).difference(last) >= mirrorEvery;
   }
 
+  /// " · ~N min left" for a mirror pass that has finished [done] of [total] pages in [elapsed]. Until a few pages
+  /// are done: the pace [gap] and about 1.5 requests a page; then the real time a page has taken so far.
+  @visibleForTesting
+  static String mirrorLeft({required int done, required int total, required Duration elapsed, required Duration gap}) {
+    final left = total - done;
+    if (left <= 0) return '';
+    final perPage = done >= 3 ? elapsed.inMilliseconds / done : gap.inMilliseconds * 1.5 + 500;
+    final mins = left * perPage / 60000;
+    return mins < 1 ? ' · <1 min left' : ' · ~${mins.ceil()} min left';
+  }
+
   /// True once after a round end that asked for a mirror pass (the refresher then calls [mirrorTop]).
   static bool takeMirrorTurn(String source) => _mirrorDue.remove(source);
 
@@ -660,6 +671,7 @@ class Following {
     final pages = [...top, for (var k = 0; k < restCount; k++) others[(start + k) % others.length]];
     String? nextKey; // the page the next pass starts the rotation at
     var added = 0, inRow = 0, i = 0, requests = 0, slowed = 0;
+    final took = Stopwatch()..start(); // for the time-left estimate
     // Your own instance asks Reddit from your home connection: half the pace of a public one. With Fast
     // catch-up on, 3 s while your favourites are catching up (the last pass had to go back on some of them).
     final ownGap = mirrorGap * 2;
@@ -693,7 +705,8 @@ class Following {
         }
         if (depth > 1 && !rest) deep = true;
         followingStatus.value = '${once ? '$lead · catching up: $i of ${pages.length} pages through your Redlib' : '$lead · newest posts from a Redlib mirror: $i of ${pages.length}'}'
-            '${depth > 1 ? ' (going back, page $depth)' : ''}';
+            '${depth > 1 ? ' (going back, page $depth)' : ''}'
+            '${mirrorLeft(done: i - 1, total: pages.length, elapsed: took.elapsed, gap: gap)}';
         PublicPage pg;
         try {
           pg = await mirrorPage(f, after);
