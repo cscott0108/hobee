@@ -197,12 +197,13 @@ void _check(http.Response r, Uri u) {
 /// The size Redlib gives a post's media: `<svg width="1080px" height="1350px">` around a picture (or a gallery's
 /// thumbnail), `<video … width="720" height="1280">`. Saved as the preview's size, which sets the tile's shape;
 /// without it the grid draws the tile square.
-final _redlibSize = RegExp(r'<(?:svg|video)\b[^>]*?\swidth="(\d+)(?:px)?"\s+height="(\d+)(?:px)?"');
+/// Only these two forms: Redlib's link-icon placeholder (`<svg viewBox=… width="140" height="53">`) is no size.
+final _redlibSize = RegExp(r'<svg\b[^>]*?\swidth="(\d+)px"\s+height="(\d+)px"|<video\b[^>]*?\swidth="(\d+)"\s+height="(\d+)"');
 
 void _size(Map<String, dynamic> d, String html) {
   final m = _redlibSize.firstMatch(html);
   if (m == null) return;
-  final w = int.parse(m.group(1)!), h = int.parse(m.group(2)!);
+  final w = int.parse(m.group(1) ?? m.group(3)!), h = int.parse(m.group(2) ?? m.group(4)!);
   if (w <= 0 || h <= 0) return;
   final pv = (d['preview'] as Map<String, dynamic>?) ?? (d['preview'] = <String, dynamic>{});
   final imgs = (pv['images'] as List?) ?? (pv['images'] = <dynamic>[<String, dynamic>{'source': <String, dynamic>{}, 'resolutions': []}]);

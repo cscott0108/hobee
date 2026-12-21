@@ -463,12 +463,40 @@ class Db {
 
   static Future<void> savePosts(String source, List<Post> posts) async {
     final d = await db;
+    // A copy without a media size (Redlib gives none for i.redd.it pictures) keeps the size of the copy it
+    // replaces (the archive's), so its tile keeps its shape.
+    final unsized = {for (final x in posts) if (x.media.length == 1 && x.media.first.aspect == null) x.id: x};
+    final ids = unsized.keys.toList();
+    for (var i = 0; i < ids.length; i += 500) {
+      final part = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
+      final rows = await d.rawQuery(
+          'SELECT id, json FROM posts WHERE source=? AND id IN (${List.filled(part.length, '?').join(',')})', [source, ...part]);
+      for (final r in rows) {
+        try {
+          final (w, h) = mediaSize(jsonDecode(r['json'] as String) as Map);
+          if (w != null && h != null) setMediaSize(unsized[r['id']]!.raw, w, h);
+        } catch (_) {}
+      }
+    }
     final b = d.batch();
     for (final x in posts) {
       b.insert('posts', {'source': source, 'id': x.id, 'created': x.created, 'json': x.encode(), 'author': x.author.toLowerCase(), 'sub': x.subreddit.toLowerCase()},
           conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await b.commit(noResult: true);
+  }
+
+  /// Save a measured media size into every saved copy of post [id] that has none.
+  static Future<void> setPostSize(String id, int w, int h) async {
+    final d = await db;
+    final rows = await d.rawQuery('SELECT source, json FROM posts WHERE id=?', [id]);
+    for (final r in rows) {
+      try {
+        final m = jsonDecode(r['json'] as String) as Map<String, dynamic>;
+        if (!setMediaSize(m, w, h)) continue;
+        await d.update('posts', {'json': jsonEncode(m)}, where: 'source=? AND id=?', whereArgs: [r['source'], id]);
+      } catch (_) {}
+    }
   }
 
   /// Posts of [source], newest first (read in chunks; big feeds are decoded off the UI thread).

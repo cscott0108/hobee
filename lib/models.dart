@@ -143,6 +143,24 @@ int? _px(Object? v) => v is num && v > 0 ? v.toInt() : null;
   return (null, null);
 }
 
+/// Give post [d] the media size [w] x [h] (as its preview's size, which shapes its tile), unless it already has
+/// one. Returns whether it changed.
+bool setMediaSize(Map<String, dynamic> d, int w, int h) {
+  if (w <= 0 || h <= 0 || mediaSize(d).$1 != null) return false;
+  final pv = d['preview'] is Map ? Map<String, dynamic>.from(d['preview'] as Map) : <String, dynamic>{};
+  final imgs = pv['images'] is List && (pv['images'] as List).isNotEmpty ? [...pv['images'] as List] : <dynamic>[<String, dynamic>{}];
+  final img = imgs.first is Map ? Map<String, dynamic>.from(imgs.first as Map) : <String, dynamic>{};
+  final src = img['source'] is Map ? Map<String, dynamic>.from(img['source'] as Map) : <String, dynamic>{};
+  src['width'] = w;
+  src['height'] = h;
+  img['source'] = src;
+  img['resolutions'] ??= [];
+  imgs[0] = img;
+  pv['images'] = imgs;
+  d['preview'] = pv;
+  return true;
+}
+
 List<MediaItem> parseMedia(Map<String, dynamic> d0) {
   final out = _parseMedia(d0);
   if (out.length != 1 || out.first.aspect != null) return out;
