@@ -676,6 +676,50 @@ void main() {
       expect(await pass(4), [top]);
     });
 
+    test('catch up once: every page in one pass without the 30-minute wait, then back to Keep fresh', () async {
+      Following.mirrorGap = Duration.zero;
+      Following.mirrorMax = 1;
+      Following.mirrorSlice = 2;
+      addTearDown(() {
+        Following.mirrorMax = Following.favourites;
+        Following.mirrorSlice = 40;
+        RedlibConfig.preferred.value = RedlibConfig.defaults.first;
+        RedlibConfig.catchUpOnce.value = false;
+      });
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      RedlibConfig.preferred.value = 'http://127.0.0.1:8081';
+      final asked = <String>[];
+      Following.mirrorPage = (f, after) async {
+        asked.add(f.key);
+        return PublicPage([], null, 'red.example');
+      };
+      await RedlibConfig.setCatchUpOnce(true);
+      expect(Following.mirrorWanted(src, now: t0), isTrue);
+
+      // Cut short after its first request (Hobees was opened): it stays waiting, and doesn't wait 30 minutes.
+      var calls = 0;
+      await Following.mirrorTop(src, now: t0, keepGoing: () async => calls++ < 2);
+      expect(asked, hasLength(1));
+      expect(RedlibConfig.catchUpOnce.value, isTrue);
+      expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 1))), isTrue, reason: 'no 30-minute wait');
+
+      // The next pass asks every page, then the catch-up is done.
+      asked.clear();
+      await Following.mirrorTop(src, now: t0.add(const Duration(minutes: 1)));
+      expect(asked, hasLength(4), reason: 'the whole list, though Keep fresh is Rotation');
+      expect(RedlibConfig.catchUpOnce.value, isFalse);
+      expect((await SharedPreferences.getInstance()).getBool('redlibCatchUpOnce'), isFalse, reason: 'saved, for the background task too');
+      expect(followingStatus.value, contains('caught up: checked all 4 pages'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect((await PaceLog.all()).lastWhere((e) => e.kind == 'mirror').note, contains('once=true'));
+      expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 2))), isFalse, reason: 'the 30-minute wait is back');
+
+      // Back to Rotation: the top page and 2 others.
+      asked.clear();
+      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 1)));
+      expect(asked, hasLength(3));
+    });
+
     test('fast catch-up: 3 s while catching up, 10 s once caught up, and off at the first rate limit', () async {
       Following.mirrorGap = const Duration(milliseconds: 2); // your own instance: 4 ms
       Following.mirrorFastGap = const Duration(milliseconds: 1);

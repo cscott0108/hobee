@@ -634,7 +634,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
         )),
-        const SettingsRow('my own redlib securdp key fast catch-up keep fresh favourites rotation all pages use only my redlib pictures videos media through', OwnRedlibTiles()),
+        const SettingsRow('my own redlib securdp key fast catch-up catch up once full check every page keep fresh favourites rotation all pages use only my redlib pictures videos media through', OwnRedlibTiles()),
         const SettingsHead('Troubleshooting', Icons.build_outlined),
         SettingsRow('server status check archives reddit redlib connection vpn', ListTile(
           key: const Key('server-status'),
