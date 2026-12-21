@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hobee/archive.dart' show ArchiveConfig, ArchiveProvider;
 import 'package:hobee/archive_lag.dart';
 import 'package:hobee/background.dart';
 import 'package:hobee/db.dart';
@@ -149,6 +150,22 @@ void main() {
     expect(asked.toSet(), {'r/aa', 'r/bb', 'r/cc', 'u/ddd'});
     expect(Following.archiveDown.value, isNull);
     expect(await posts(), greaterThan(0));
+  });
+
+  test('Arctic Shift switched off: Following asks it nothing, and your Redlib takes over', () async {
+    Following.budget = 10;
+    ArchiveConfig.enabled.value = {};
+    addTearDown(() => ArchiveConfig.enabled.value = {ArchiveProvider.arcticShift});
+    await Following.fetchMore(src, now: t0);
+    expect(fake.calls, isEmpty);
+    expect(followingStatus.value, contains('Arctic Shift is off'));
+    expect(Following.refreshing(src), isFalse);
+    expect(Following.mirrorWanted(src, now: t0), isTrue, reason: 'off counts as behind: the Redlib pass runs');
+
+    // Back on: the round asks every page again.
+    ArchiveConfig.enabled.value = {ArchiveProvider.arcticShift};
+    await Following.fetchMore(src, fromStart: true, now: t0.add(const Duration(minutes: 1)));
+    expect(fake.calls, isNotEmpty);
   });
 
   test('refresh of an entry with posts asks for a small page of newer posts only', () async {
