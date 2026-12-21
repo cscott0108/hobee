@@ -106,6 +106,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               prefixIcon: const Icon(Icons.search),
               hintText: 'Search settings',
               border: const OutlineInputBorder(),
+              // Solid, so the list scrolling under the see-through bar doesn't show through the text.
+              filled: true,
+              fillColor: Theme.of(context).colorScheme.surface,
               isDense: true,
               suffixIcon: _q.isEmpty
                   ? null
