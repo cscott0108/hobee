@@ -39,6 +39,36 @@ void main() {
     expect(posts[1].media.first.type, MediaType.video);
   });
 
+  test('keeps the size Redlib gives each picture, video and gallery thumbnail, so tiles keep their shape', () {
+    // As Redlib's template writes them (templates/utils.html, card layout).
+    final html = [
+      post('ddd444', '', '''<a href="/img/tall.jpeg" class="post_media_image short" >
+			<svg
+				width="1080px"
+				height="1350px"
+				xmlns="http://www.w3.org/2000/svg">
+					<image width="100%" height="100%" href="/img/tall.jpeg"/>
+					<desc><img loading="lazy" alt="Post image" src="/img/tall.jpeg"/></desc>
+			</svg></a>'''),
+      post('eee555', '', '<video class="post_media_video short" src="/vid/abc123/720.mp4" width="720" height="1280" '
+          'poster="/preview/pre/still.jpg?width=640" preload="none" controls><a href=/vid/abc123/720.mp4>Video</a></video>'),
+      post('fff666', '', '''<a class="post_thumbnail" href="/r/sample_sub_a/comments/fff666/a_title/" rel="nofollow">
+		<div style="max-width:140px;max-height:140px;">
+			<svg width="140px" height="70px" xmlns="http://www.w3.org/2000/svg">
+				<image width="100%" height="100%" href="/thumb/x/wide.jpg"/><desc><img loading="lazy" alt="Thumbnail" src="/thumb/x/wide.jpg"/></desc>
+			</svg></div><span>gallery</span></a>'''),
+      post('ggg777', '', '<a href="/img/nosize.jpeg" class="post_media_image" ><img width="100%" height="100%" loading="lazy" '
+          'alt="Post image" src="/img/nosize.jpeg"/></a>'),
+    ].join('\n');
+    final posts = Redlib.parse('https://redlib.example', html, '').rows.map(Post.fromJson).whereType<Post>().toList();
+    expect(posts, hasLength(4));
+    expect(posts[0].media.first.aspect, closeTo(1080 / 1350, 1e-9));
+    expect(posts[1].media.first.type, MediaType.video);
+    expect(posts[1].media.first.aspect, closeTo(720 / 1280, 1e-9));
+    expect(posts[2].media.first.aspect, closeTo(2, 1e-9), reason: 'a gallery takes its thumbnail\'s shape');
+    expect(posts[3].media.first.aspect, isNull, reason: 'no size given: square, as before');
+  });
+
   test('the request carries Redlib\'s own settings: NSFW shown, unblurred', () {
     expect(Redlib.prefs, contains('show_nsfw=on'));
     expect(Redlib.prefs, contains('blur_nsfw=off'));
