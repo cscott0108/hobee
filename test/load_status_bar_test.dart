@@ -49,6 +49,7 @@ void main() {
     expect(stoppedLine('Archive is behind · SecuRDP refused the key (Settings → Redlib)'), isTrue);
     expect(stoppedLine('Archive is behind · checked your top 30 through a Redlib mirror'), isFalse);
     expect(stoppedLine(null), isFalse);
+    expect(stoppedLine('Archive is behind · checked your top 30 and 40 more through your Redlib · rate-limited: Fast catch-up turned off, back to 10 s'), isTrue);
   });
 
   test('the top bar gets a shorter line', () {

@@ -676,6 +676,55 @@ void main() {
       expect(await pass(4), [top]);
     });
 
+    test('fast catch-up: 3 s while catching up, 10 s once caught up, and off at the first rate limit', () async {
+      Following.mirrorGap = const Duration(milliseconds: 2); // your own instance: 4 ms
+      Following.mirrorFastGap = const Duration(milliseconds: 1);
+      Following.mirrorSlow = Duration.zero;
+      addTearDown(() {
+        Following.mirrorFastGap = const Duration(seconds: 3);
+        RedlibConfig.preferred.value = RedlibConfig.defaults.first;
+        RedlibConfig.fastCatchUp.value = false;
+      });
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      RedlibConfig.preferred.value = 'http://127.0.0.1:8081';
+      RedlibConfig.fastCatchUp.value = true;
+      Future<String> pass(int h) async {
+        await Following.mirrorTop(src, now: t0.add(Duration(hours: h)));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        return (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror').note;
+      }
+
+      // Rate-limited while going fast: back to the normal pace, and the switch turns itself off.
+      var calls = 0;
+      Following.mirrorPage = (f, after) async {
+        if (calls++ == 0) throw PublicFail('all instances failed', '127.0.0.1: rate-limited (HTTP 429)');
+        return PublicPage([], null, 'red.example');
+      };
+      var m = await pass(0);
+      expect(m, contains('gap_ms=1;'));
+      expect(m, contains('fast_off=true'));
+      expect(RedlibConfig.fastCatchUp.value, isFalse);
+      expect(followingStatus.value, contains('Fast catch-up turned off'));
+      expect((await SharedPreferences.getInstance()).getBool('redlibFastCatchUp'), isFalse, reason: 'saved, for the background task too');
+
+      // Turned on again: fast until a pass finds every favourite caught up (one listing page each), then normal.
+      RedlibConfig.fastCatchUp.value = true;
+      final asked = <String>[];
+      final times = <String, List<int>>{};
+      for (final f in await FollowStore.follows(pid)) {
+        times[f.label] = [for (var t = 9000; t < 9010; t++) t]; // more than one page (3 a page) above the archive
+      }
+      Following.mirrorPage = mirrorOf(times, asked);
+      m = await pass(1);
+      expect(m, contains('gap_ms=1;'), reason: 'a rate-limited pass doesn\'t count as caught up');
+      m = await pass(2);
+      expect(m, contains('gap_ms=1;'), reason: 'the last pass had to go back a few pages: still catching up');
+      m = await pass(3);
+      expect(m, contains('gap_ms=4;'), reason: 'caught up: the normal pace');
+      expect(m, contains('fast_off=false'));
+      expect(RedlibConfig.fastCatchUp.value, isTrue);
+    });
+
     test('a background run does the mirror pass too, and the 30-minute wait holds across runs', () async {
       Following.budget = 1;
       Following.mirrorGap = Duration.zero;
