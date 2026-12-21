@@ -140,7 +140,7 @@ class OwnRedlibTiles extends StatelessWidget {
                 secondary: const Icon(Icons.speed),
                 title: const Text('Fast catch-up (3 s)'),
                 subtitle: Text(on
-                    ? 'On: 3 s between requests while your pages catch up, 10 s once they have. Turns itself off '
+                    ? 'On: 3 s between requests while your pages catch up and for Catch up once, 10 s once they have. Turns itself off '
                         'if Reddit rate-limits your Redlib.'
                     : 'Off: 10 s between requests. Faster puts your Redlib server and home IP at risk.'),
                 value: on,

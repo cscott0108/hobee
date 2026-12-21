@@ -168,6 +168,17 @@ void main() {
     expect(fake.calls, isNotEmpty);
   });
 
+  test('a Redlib pass says how long it has left', () {
+    String left(int done, int total, int elapsedS, int gapS) =>
+        Following.mirrorLeft(done: done, total: total, elapsed: Duration(seconds: elapsedS), gap: Duration(seconds: gapS));
+    expect(left(0, 70, 0, 10), ' · ~19 min left', reason: 'from the pace: 70 x 15.5 s');
+    expect(left(0, 70, 0, 3), ' · ~6 min left', reason: 'Fast catch-up: 70 x 5 s');
+    expect(left(10, 70, 60, 3), ' · ~6 min left', reason: 'from the real time: 6 s a page so far, 60 left');
+    expect(left(60, 70, 360, 3), ' · ~1 min left');
+    expect(left(69, 70, 360, 3), ' · <1 min left');
+    expect(left(70, 70, 360, 3), '');
+  });
+
   test('refresh of an entry with posts asks for a small page of newer posts only', () async {
     Following.budget = 10;
     Following.refreshSize = 1;
@@ -765,6 +776,34 @@ void main() {
       asked.clear();
       await Following.mirrorTop(src, now: t0.add(const Duration(hours: 1)));
       expect(asked, hasLength(3));
+    });
+
+    test('catch up once goes at the fast pace when Fast catch-up is on, even after a caught-up pass', () async {
+      Following.mirrorGap = const Duration(milliseconds: 2); // your own instance: 4 ms
+      Following.mirrorFastGap = const Duration(milliseconds: 1);
+      addTearDown(() {
+        Following.mirrorFastGap = const Duration(seconds: 3);
+        RedlibConfig.preferred.value = RedlibConfig.defaults.first;
+        RedlibConfig.fastCatchUp.value = false;
+        RedlibConfig.catchUpOnce.value = false;
+      });
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      RedlibConfig.preferred.value = 'http://127.0.0.1:8081';
+      RedlibConfig.fastCatchUp.value = true;
+      Following.mirrorPage = (f, after) async => PublicPage([], null, 'red.example');
+      await Db.setCursor('mirror_caught|$src', '1'); // the last pass found everything caught up
+      Future<String> pass(int h) async {
+        await Following.mirrorTop(src, now: t0.add(Duration(hours: h)));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        return (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror').note;
+      }
+
+      expect(await pass(0), contains('gap_ms=4;'), reason: 'caught up: the normal pace');
+      await RedlibConfig.setCatchUpOnce(true);
+      expect(await pass(1), contains('gap_ms=1;'), reason: 'catch up once: fast');
+      RedlibConfig.fastCatchUp.value = false;
+      await RedlibConfig.setCatchUpOnce(true);
+      expect(await pass(2), contains('gap_ms=4;'), reason: 'Fast catch-up off: catch up once at the normal pace');
     });
 
     test('fast catch-up: 3 s while catching up, 10 s once caught up, and off at the first rate limit', () async {

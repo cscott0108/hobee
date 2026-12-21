@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:hobee/models.dart';
 import 'package:hobee/public_sources.dart';
 
@@ -70,7 +72,7 @@ void main() {
     expect(posts[0].media.first.aspect, closeTo(1080 / 1350, 1e-9));
     expect(posts[1].media.first.type, MediaType.video);
     expect(posts[1].media.first.aspect, closeTo(720 / 1280, 1e-9));
-    expect(posts[2].media.first.aspect, closeTo(2, 1e-9), reason: 'a gallery takes its thumbnail\'s shape');
+    expect(posts[2].media.first.aspect, isNull, reason: 'a thumbnail\'s size is a crop\'s, not the picture\'s: measured instead');
     expect(posts[3].media.first.aspect, isNull, reason: 'no size given: square, as before');
   });
 
@@ -83,6 +85,24 @@ void main() {
     ].join('\n');
     final rows = Redlib.parse('https://redlib.example', html, '').rows;
     expect([for (final r in rows) r['over_18'] == true], [true, true, false]);
+  });
+
+  test('a gallery shows its real first picture, not the square crop Redlib lists it with', () {
+    final html = post('lll222', '', '<a class="post_thumbnail" href="/r/sample_sub_a/comments/lll222/a_title/" rel="nofollow">'
+        '<div style="max-width:140px;max-height:140px;"><img width="100%" height="100%" loading="lazy" alt="Thumbnail" '
+        'src="/preview/pre/abc123def.jpeg?width=140&#38;height=140&#38;crop=1%3A1%2Csmart&#38;auto=webp&#38;s=x"/></div>'
+        '<span>gallery</span></a>');
+    final row = Redlib.parse('https://redlib.example', html, '').rows.single;
+    expect(row['url'], 'https://www.reddit.com/gallery/lll222');
+    expect(row['thumbnail'], 'https://i.redd.it/abc123def.jpeg');
+    final media = Post.fromJson(row)!.media;
+    expect(media.first.thumb, 'https://i.redd.it/abc123def.jpeg', reason: 'the tile loads and measures the real picture');
+  });
+
+  test('Redlib pages are read as UTF-8, so emoji in titles come through', () {
+    final r = http.Response.bytes(utf8.encode('Torinda \u{1F338}'), 200, headers: {'content-type': 'text/html'});
+    expect(r.body, isNot('Torinda \u{1F338}'), reason: 'what the http package does without a charset');
+    expect(replyText(r), 'Torinda \u{1F338}');
   });
 
   test('the request carries Redlib\'s own settings: NSFW shown, unblurred', () {
