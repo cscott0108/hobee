@@ -492,6 +492,26 @@ class Following {
   }
 
   static bool _busy(Object e) => RegExp(r'slow down|busy|rate|429|timed out|timeout', caseSensitive: false).hasMatch('$e');
+
+  /// The archive's own server failed (HTTP 5xx, e.g. Cloudflare's 530 when it can't reach Arctic Shift): not the
+  /// page's fault.
+  static bool _serverDown(Object e) => RegExp(r'server error|HTTP 5\d\d').hasMatch('$e');
+
+  /// After this many server errors in a row the archive counts as down: the round stops, the pages it didn't
+  /// get to stay due (the next refresh checks them first), and your Redlib fills in the newest posts.
+  static int outageAfter = 5;
+
+  /// The archive's HTTP status while it is down ('530'), or null. Cleared by its next good answer.
+  static final archiveDown = ValueNotifier<String?>(null);
+  static var _downInRow = 0;
+
+  /// Arctic Shift switched off (Settings → Deep profile archives): Following doesn't ask it, and your Redlib keeps
+  /// the newest posts coming.
+  static bool get archiveOff => !ArchiveConfig.enabled.value.contains(ArchiveProvider.arcticShift);
+
+  /// No archive to ask right now: down, or switched off.
+  static bool get noArchive => archiveDown.value != null || archiveOff;
+  static final _waiting = <String, int>{}; // source -> pages left for the archive to come back, this round
   static final _retried = <String, Set<String>>{}; // source -> entries already retried this round
   static final _lastTry = <String, Set<String>>{}; // source -> entries given their last, paused try this round
   /// Wait before an entry's last try in a round, after it failed twice while the archive was busy. Test seam.
@@ -585,7 +605,8 @@ class Following {
   @visibleForTesting
   static bool mirrorWanted(String source, {DateTime? now}) {
     final d = ArchiveLag.behind.value;
-    if (d == null || d < ArchiveLag.threshold || !RedlibConfig.enabled.value) return false;
+    final behind = noArchive || (d != null && d >= ArchiveLag.threshold);
+    if (!behind || !RedlibConfig.enabled.value) return false;
     if (RedlibConfig.own && RedlibConfig.catchUpOnce.value) return true;
     final last = _mirrorAt[source];
     return last == null || (now ?? DateTime.now()).difference(last) >= mirrorEvery;
@@ -602,6 +623,12 @@ class Following {
   static Future<int> mirrorTop(String source, {DateTime? now, DateTime? until, Future<bool> Function()? keepGoing}) async {
     final pid = followingProfile(source);
     if (pid == null) return 0;
+    final outage = archiveDown.value;
+    final lead = archiveOff
+        ? 'Arctic Shift is off'
+        : outage != null
+            ? 'Arctic Shift is down (HTTP $outage)'
+            : 'Archive is behind';
     // Told to stop before asking anything (Hobees is open while the background task runs): not a pass, so it
     // doesn't hold off the next one for [mirrorEvery].
     if (keepGoing != null && !await keepGoing()) return 0;
@@ -665,7 +692,7 @@ class Following {
           break;
         }
         if (depth > 1 && !rest) deep = true;
-        followingStatus.value = '${once ? 'Archive is behind · catching up: $i of ${pages.length} pages through your Redlib' : 'Archive is behind · newest posts from a Redlib mirror: $i of ${pages.length}'}'
+        followingStatus.value = '${once ? '$lead · catching up: $i of ${pages.length} pages through your Redlib' : '$lead · newest posts from a Redlib mirror: $i of ${pages.length}'}'
             '${depth > 1 ? ' (going back, page $depth)' : ''}';
         PublicPage pg;
         try {
@@ -744,18 +771,18 @@ class Following {
             'stopped=$stopped;down=$down;gave_up=${inRow >= mirrorGiveUp}${why.isEmpty ? '' : ';why=$why'}')
         .ignore();
     followingStatus.value = down
-        ? 'Archive is behind · ${why == Redlib.keyRefused ? 'SecuRDP refused the key (Settings → Redlib)' : 'Secure path not connected · open SecuRDP'}'
+        ? '$lead · ${why == Redlib.keyRefused ? 'SecuRDP refused the key (Settings → Redlib)' : 'Secure path not connected · open SecuRDP'}'
         : inRow >= mirrorGiveUp
-        ? 'Archive is behind · the Redlib mirror refused, so only archive posts for now'
+        ? '$lead · the Redlib mirror refused, so only archive posts for now'
         : caughtUp
-        ? 'Archive is behind · caught up: checked all ${pages.length} pages through your Redlib'
+        ? '$lead · caught up: checked all ${pages.length} pages through your Redlib'
         : stopped
             ? (restCount == 0
-                ? 'Archive is behind · checked $i of your top ${top.length} through a Redlib mirror'
-                : 'Archive is behind · checked $i of ${pages.length} pages through your Redlib')
+                ? '$lead · checked $i of your top ${top.length} through a Redlib mirror'
+                : '$lead · checked $i of ${pages.length} pages through your Redlib')
             : restCount == 0
-                ? 'Archive is behind · checked your top ${top.length} through a Redlib mirror'
-                : 'Archive is behind · checked your top ${top.length} and $restCount more through your Redlib';
+                ? '$lead · checked your top ${top.length} through a Redlib mirror'
+                : '$lead · checked your top ${top.length} and $restCount more through your Redlib';
     if (fastOff) followingStatus.value = '${followingStatus.value} · rate-limited: Fast catch-up turned off, back to 10 s';
     return added;
   }
@@ -798,6 +825,9 @@ class Following {
       _retried[source] = {};
       _lastTry[source] = {};
       _filled[source] = {};
+      _waiting[source] = 0;
+      _downInRow = 0;
+      archiveDown.value = null; // ask again: it may be back
     }
     final queue = _round[source]!;
     // Entries removed from the list since the round started (or cleaned up as duplicates) are skipped; new ones
@@ -832,9 +862,17 @@ class Following {
     void status([List<Follow>? fill]) {
       _checked[source] = (checked, total, failed);
       final fl = failed > 0 ? ' · $failed failed' : '';
-      if (queue.isNotEmpty) {
+      final down = archiveDown.value;
+      if (archiveOff) {
+        followingStatus.value = 'Arctic Shift is off (Settings) · newest posts through your Redlib';
+      } else if (down != null) {
+        final n = _waiting[source] ?? 0;
+        followingStatus.value = 'Arctic Shift is down (HTTP $down) · $n page${n == 1 ? '' : 's'} wait for it, checked first on the '
+            'next refresh';
+      } else if (queue.isNotEmpty) {
         final mins = (queue.length * (gap.inMilliseconds + 1500) / 60000).ceil();
-        followingStatus.value = 'Checking for newer posts: $checked of $total$fl · ~$mins min left';
+        final again = queue.where((f) => _retried[source]?.contains(f.key) ?? false).length;
+        followingStatus.value = 'Checking for newer posts: $checked of $total$fl${again > 0 ? ' · $again to retry' : ''} · ~$mins min left';
       } else if (fill != null && fill.isNotEmpty) {
         final pages = fillPagesLeft([for (final f in fill) (n: states[f]!.n, pages: filled[f.key] ?? 0)]);
         final mins = (pages * (gap.inMilliseconds + 1500) / 60000).ceil();
@@ -865,6 +903,8 @@ class Following {
           s.done = true; // nothing at all for this entry
         }
         s.quiet = rows.isEmpty ? s.quiet + 1 : 0;
+        _downInRow = 0;
+        archiveDown.value = null;
         s.fails = 0;
         s.err = null;
         s.at = t;
@@ -872,12 +912,25 @@ class Following {
         checked++;
         checksDone++;
       } catch (e) {
-        s.fails++;
+        final serverDown = _serverDown(e);
+        if (serverDown) {
+          // The archive's fault, not this page's: it isn't marked failing, and stays due.
+          if (++_downInRow >= outageAfter) archiveDown.value = RegExp(r'HTTP (5\d\d)').firstMatch('$e')?.group(1) ?? '5xx';
+        } else {
+          s.fails++;
+        }
         s.err = failReason(e);
         lastCheck.value = (key: f.key, posts: 0, media: 0, error: s.err);
         try {
-          await _save(source, f, s);
+          if (!serverDown) await _save(source, f, s);
         } catch (_) {}
+        if (archiveDown.value != null) {
+          // Down: no more asking this round. This page waits with the rest.
+          _waiting[source] = (_waiting[source] ?? 0) + 1;
+          if (checking.value == f.key) checking.value = null;
+          status();
+          return;
+        }
         // First failure: try this entry again at the end of the round (after a pause if the archive said
         // to slow down). Second failure while the archive is busy (slow-down, time-out): one last try after
         // [retryPause], so a short busy spell doesn't leave it failed until the next round. Then count it and
@@ -889,6 +942,7 @@ class Following {
           await Future.delayed(retryPause);
           return refreshOne(f);
         } else {
+          // One page failing while the archive answers the others: counted, as any failure.
           failed++;
           checked++;
         }
@@ -897,7 +951,7 @@ class Following {
       status();
     }
 
-    while (queue.isNotEmpty && used < budget) {
+    while (queue.isNotEmpty && used < budget && !noArchive) {
       final batch = <Follow>[];
       final n = inFlight;
       while (batch.length < n && queue.isNotEmpty && used < budget) {
@@ -907,10 +961,16 @@ class Following {
       await Future.wait(batch.map(refreshOne));
     }
 
+    if (noArchive && queue.isNotEmpty) {
+      // The archive is down or off: the pages not asked yet wait (still due, so the next round asks them first).
+      _waiting[source] = (_waiting[source] ?? 0) + queue.length;
+      queue.clear();
+    }
+
     // 2) fill-back to the window, then 3) page back on scroll: entries with the newest unexplored history
-    // first, so the feed stays roughly in date order.
-    var fill = queue.isEmpty ? toFill() : <Follow>[];
-    if (queue.isEmpty && used < budget) {
+    // first, so the feed stays roughly in date order. Not while the archive is down.
+    var fill = queue.isEmpty && !noArchive ? toFill() : <Follow>[];
+    if (queue.isEmpty && used < budget && !noArchive) {
       final open = fill.isNotEmpty
           ? fill
           : (follows.where((f) => !states[f]!.done && states[f]!.oldest != null).toList()
@@ -933,14 +993,16 @@ class Following {
       }
     }
 
-    if (queue.isEmpty) fill = toFill();
+    if (queue.isEmpty && !noArchive) fill = toFill();
     if (queue.isEmpty && _logged.add(source)) {
       // A round that found nothing new may just mean the archive is behind; measure it for the feed's notice, and
       // if it is, have the refresher ask a Redlib mirror for the top pages' newest posts.
-      await ArchiveLag.check();
+      if (!archiveOff) await ArchiveLag.check();
       await _loadMirrorAt(source);
       if (mirrorWanted(source, now: DateTime.fromMillisecondsSinceEpoch(t))) _mirrorDue.add(source);
-      PaceLog.marker('round_end', 'checked=$checked;total=$total;failed=$failed;gap_ms=${gap.inMilliseconds}').ignore();
+      PaceLog.marker('round_end', 'checked=$checked;total=$total;failed=$failed;gap_ms=${gap.inMilliseconds}'
+              '${noArchive ? ';archive_${archiveOff ? 'off' : 'down=${archiveDown.value}'};waiting=${_waiting[source]}' : ''}')
+          .ignore();
     }
     _filling[source] = fill.isNotEmpty;
     status(fill);
@@ -976,6 +1038,9 @@ class Following {
   @visibleForTesting
   static void debugReset() {
     nightHour.value = 4;
+    archiveDown.value = null;
+    _downInRow = 0;
+    _waiting.clear();
     _round.clear();
     _favs = {};
     _otherRest = Duration.zero;

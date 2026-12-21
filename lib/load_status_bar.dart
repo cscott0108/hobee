@@ -184,7 +184,9 @@ bool stoppedLine(String? line) =>
     (line.startsWith('Update stopped') ||
         line.contains('Secure path not connected') ||
         line.contains('SecuRDP refused the key') ||
-        line.contains('Fast catch-up turned off'));
+        line.contains('Fast catch-up turned off') ||
+        line.contains('Arctic Shift is down') ||
+        line.contains('Arctic Shift is off'));
 
 /// The bar's text. [newest]: the newest post's created_utc (seconds), for "newest 2h ago" once done.
 @visibleForTesting

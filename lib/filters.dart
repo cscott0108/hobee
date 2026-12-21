@@ -99,8 +99,10 @@ Future<List<String>> migrateOpenDefaults(SharedPreferences sp) async {
   await sp.setBool(openDefaultsFlag, true);
   return changed;
 }
-bool get dupesOn => currentSource.value.startsWith('deep:') ? hideDupesDeep.value : hideDupes.value;
-ValueNotifier<bool> get dupesNotifier => currentSource.value.startsWith('deep:') ? hideDupesDeep : hideDupes;
+/// User and subreddit pages and Following share Settings → Collapse duplicates; the logged-in feeds have their own.
+bool get _deepDupes => isDeep(currentSource.value) || isSubSearch(currentSource.value) || isFollowing(effectiveSource());
+bool get dupesOn => _deepDupes ? hideDupesDeep.value : hideDupes.value;
+ValueNotifier<bool> get dupesNotifier => _deepDupes ? hideDupesDeep : hideDupes;
 
 enum PostLayout { card, slides, compact, gallery }
 

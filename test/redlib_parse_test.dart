@@ -74,6 +74,17 @@ void main() {
     expect(posts[3].media.first.aspect, isNull, reason: 'no size given: square, as before');
   });
 
+  test('keeps Redlib\'s 18+ mark, so "Hide 18+ posts" works on posts read through Redlib', () {
+    final media = '<a href="/img/pic1.jpeg" class="post_media_image short"><img alt="Post image" src="/img/pic1.jpeg"/></a>';
+    final html = [
+      post('iii999', '', media).replaceFirst('A title</a></h2>', 'A title</a> <small class="nsfw">NSFW</small></h2>'),
+      post('jjj000', ' post_blurred', media),
+      post('kkk111', '', media),
+    ].join('\n');
+    final rows = Redlib.parse('https://redlib.example', html, '').rows;
+    expect([for (final r in rows) r['over_18'] == true], [true, true, false]);
+  });
+
   test('the request carries Redlib\'s own settings: NSFW shown, unblurred', () {
     expect(Redlib.prefs, contains('show_nsfw=on'));
     expect(Redlib.prefs, contains('blur_nsfw=off'));

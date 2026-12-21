@@ -344,6 +344,9 @@ class Redlib {
         'id': id, 'name': 't3_$id', 'title': _unhtml(tm.group(2)!.replaceAll(RegExp(r'<[^>]+>'), '').trim()),
         'subreddit': sub, 'author': author, 'permalink': perm, 'created_utc': created,
         if (stickied) 'stickied': true,
+        // Redlib marks 18+ posts next to the title (or blurs them): kept, so "Hide 18+ posts" works on them too.
+        if (head.group(1)!.split(' ').contains('post_blurred') || b.substring(0, b.indexOf('</h2>') > 0 ? b.indexOf('</h2>') : 0).contains('class="nsfw"'))
+          'over_18': true,
       };
       final mediaEnd = b.indexOf('class="post_score"');
       final mb = mediaEnd > 0 ? b.substring(0, mediaEnd) : b;

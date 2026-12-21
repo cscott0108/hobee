@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'app_active.dart';
+import 'archive.dart' show ArchiveConfig;
 import 'following.dart';
 import 'pace_log.dart';
 import 'public_sources.dart' show RedlibConfig;
@@ -205,6 +206,7 @@ void backgroundDispatcher() {
       BackgroundRefresh.readPrefs(sp); // the chosen interval sizes each entry's rest
       await Following.loadPrefs(); // "Faster Following updates" applies here too
       await RedlibConfig.load(); // the mirror pass uses your chosen Redlib instance and on/off setting
+      await ArchiveConfig.load(); // Arctic Shift switched off: the round skips it and your Redlib takes over
       // Wi-Fi safety: only on the connection last seen trusted (or mobile data if allowed). Never reads the
       // Wi-Fi name in the background, so no 'location all the time' permission.
       if (!await NetGuard.backgroundOk()) {

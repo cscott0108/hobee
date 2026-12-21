@@ -90,10 +90,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       backgroundColor: Colors.transparent,
-      appBar: AppBar(flexibleSpace: const GlassBar(), title: const Text('Settings')),
-      body: ListView(padding: bodyPadding(context, h: 0, v: 0), children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      // The search field sits in the bar, so it stays in view while the list scrolls under it.
+      appBar: AppBar(
+        flexibleSpace: const GlassBar(),
+        title: const Text('Settings'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(56),
+          child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: TextField(
             key: const Key('settings-search'),
             controller: _search,
@@ -117,6 +121,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ),
+        ),
+      ),
+      body: ListView(padding: bodyPadding(context, h: 0, v: 0), children: [
         ...settingsMatching(_q, [
         const SettingsHead('Updates', Icons.system_update),
         const SettingsRow('updates check for updates github release download install new version', UpdateSettings()),
@@ -453,11 +460,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (v) => Viewed.hide.value = v,
           ),
         )),
-        SettingsRow('collapse duplicates deep search reposts dedupe', ValueListenableBuilder(
+        SettingsRow('collapse duplicates deep search following subreddit user pages reposts dedupe', ValueListenableBuilder(
           valueListenable: hideDupesDeep,
           builder: (_, on, _) => SwitchListTile(
-            title: const Text('Collapse duplicates in Deep Search'),
-            subtitle: const Text('Shows one tile for reposts of the same picture.'),
+            title: const Text('Collapse duplicates'),
+            subtitle: const Text('Shows one tile for reposts of the same picture on user and subreddit pages and in Following.'),
             value: on,
             onChanged: (v) => hideDupesDeep.value = v,
           ),
@@ -512,8 +519,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         )),
         if (a.lastError != null) ListTile(title: Text(a.lastError!, style: const TextStyle(color: accent))),
         if (!a.loggedIn) const SettingsRow('reddit session log in import my subscriptions', RedditSessionSettings()),
-        const SettingsRow('deep profile archives pullpush arctic shift reorder', Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Text('Deep profile archives (drag to reorder)', style: TextStyle(fontWeight: FontWeight.w600)))),
-        SettingsRow('deep profile archives pullpush arctic shift reorder', ValueListenableBuilder(
+        const SettingsRow('deep profile archives pullpush arctic shift reorder following redlib off', Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Text('Deep profile archives (drag to reorder)', style: TextStyle(fontWeight: FontWeight.w600)))),
+        SettingsRow('deep profile archives pullpush arctic shift reorder following redlib off', ValueListenableBuilder(
           valueListenable: ArchiveConfig.order,
           builder: (_, order, _) => ValueListenableBuilder(
             valueListenable: ArchiveConfig.enabled,
@@ -533,7 +540,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     key: ValueKey(order[i]),
                     secondary: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
                     title: Text(archiveLabels[order[i]]!),
-                    subtitle: Text(order[i] == ArchiveProvider.pullpush ? 'api.pullpush.io (needs a paid key now)' : 'arctic-shift.photon-reddit.com'),
+                    subtitle: Text(order[i] == ArchiveProvider.pullpush ? 'api.pullpush.io (needs a paid key now; Deep Search only)' : 'arctic-shift.photon-reddit.com · also Following\'s source. Off: Following gets new posts through Redlib only'),
                     value: en.contains(order[i]),
                     onChanged: (v) {
                       final s = {...en};
