@@ -696,7 +696,7 @@ class SettingsRow extends StatelessWidget {
   final String words;
   final String secret;
   final Widget child;
-  const SettingsRow(this.words, this.child, {this.secret = ''});
+  const SettingsRow(this.words, this.child, {super.key, this.secret = ''});
   bool matches(String q) {
     final t = q.toLowerCase().trim();
     if (t.isEmpty) return true;
@@ -734,7 +734,7 @@ List<Widget> settingsMatching(String q, List<Widget> rows) {
 class SettingsHead extends StatelessWidget {
   final String title;
   final IconData icon;
-  const SettingsHead(this.title, this.icon);
+  const SettingsHead(this.title, this.icon, {super.key});
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme.primary;
