@@ -1,5 +1,6 @@
 import 'error_text.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -187,6 +188,11 @@ Future<http.Response> _get(Uri u, String ua, String accept, {Duration limit = co
   }
 }
 
+/// A reply's text as UTF-8. Redlib sends `text/html` without a charset, which the http package reads as Latin-1:
+/// emoji and other symbols in titles came out as "ð" and boxes.
+@visibleForTesting
+String replyText(http.Response r) => utf8.decode(r.bodyBytes, allowMalformed: true);
+
 void _check(http.Response r, Uri u) {
   if (r.statusCode == 200) return;
   final d = 'HTTP ${r.statusCode} from $u\n${_snip(r.body)}';
@@ -257,7 +263,7 @@ class RedditRss {
       if (r.statusCode == 429) _blockedUntil = DateTime.now().add(Duration(seconds: retryAfter(r.headers['retry-after']) * 20));
     }
     _check(r, u);
-    final body = r.body;
+    final body = replyText(r);
     if (!body.contains('<feed')) throw PublicFail('unexpected response (not Atom)', 'from $u\n${_snip(body)}');
     final p = parse(body, name);
     _cache[key] = (DateTime.now(), p);
@@ -294,6 +300,16 @@ class Redlib {
 
   /// The full address of [p] from [base]'s page. Reddit's media goes straight to Reddit, unless [via] (your own
   /// instance with "pictures and videos through it" on), when it stays on the instance.
+  /// The full picture behind a listing thumbnail that is a crop of it (`/preview/pre/ID.jpeg?width=140&crop=1:1…`,
+  /// what Redlib shows for galleries): its i.redd.it original, through the instance when media goes through it.
+  static String? _original(String base, String p, {bool via = false}) {
+    final m = RegExp(r'^/preview/pre/([^?#/]+\.(?:jpe?g|png|gif|webp))', caseSensitive: false).firstMatch(_unhtml(p));
+    if (m == null) return null;
+    final name = m.group(1)!;
+    final id = RegExp(r'-v0-([a-z0-9]+\.[a-z]+)$', caseSensitive: false).firstMatch(name)?.group(1) ?? name;
+    return via ? '$base/img/$id' : 'https://i.redd.it/$id';
+  }
+
   static String _abs(String base, String p, {bool via = false}) {
     p = _unhtml(p);
     if (via && _proxied.hasMatch(p)) return '$base$p';
@@ -370,11 +386,13 @@ class Redlib {
         final u = _abs(base, img, via: via);
         _media(d, u, u);
       } else if (gallery) {
-        _media(d, 'https://www.reddit.com/gallery/$id', thumb == null ? null : _abs(base, thumb, via: via));
+        _media(d, 'https://www.reddit.com/gallery/$id', thumb == null ? null : (_original(base, thumb, via: via) ?? _abs(base, thumb, via: via)));
       } else if (thumb != null) {
-        _media(d, null, _abs(base, thumb, via: via));
+        final o = _original(base, thumb, via: via);
+        _media(d, o, o ?? _abs(base, thumb, via: via));
       }
-      if (d['preview'] != null || d['url'] != null) _size(d, mb);
+      // Sizes only from the post's own picture or video: a thumbnail's size is a small crop's, not the picture's.
+      if (d['preview'] != null || d['url'] != null) _size(d, mb.contains('class="post_media_') ? mb : '');
       rows.add(d);
     }
     final next = RegExp(r'href="\?[^"]*after=(t3_[a-z0-9]+)"').firstMatch(html)?.group(1);
@@ -435,15 +453,16 @@ class Redlib {
         if (mine && r.statusCode == 403 && r.headers['x-securdp'] == 'key-refused') {
           throw PublicFail(keyRefused, 'from $u');
         }
-        if (mine && r.statusCode == 200 && r.body.isEmpty) throw PublicFail(notConnected, 'empty reply from $u');
+        final body = replyText(r);
+        if (mine && r.statusCode == 200 && body.isEmpty) throw PublicFail(notConnected, 'empty reply from $u');
         _check(r, u);
-        if (Redlib.isChallenge(r.body)) {
-          throw PublicFail('bot check page', 'from $u\n${_snip(r.body)}');
+        if (Redlib.isChallenge(body)) {
+          throw PublicFail('bot check page', 'from $u\n${_snip(body)}');
         }
-        if (!r.body.contains('class="post') && !r.body.contains('id="posts"')) {
-          throw PublicFail('no listing (challenge/blocked page)', 'from $u\n${_snip(r.body)}');
+        if (!body.contains('class="post') && !body.contains('id="posts"')) {
+          throw PublicFail('no listing (challenge/blocked page)', 'from $u\n${_snip(body)}');
         }
-        final p = parse(base, r.body, name);
+        final p = parse(base, body, name);
         // An empty first page usually means a broken parse or an instance hiding the user: try the next one.
         if (p.rows.isEmpty && after == null) {
           throw PublicFail('empty page', 'from $u');
