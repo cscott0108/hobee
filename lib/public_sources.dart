@@ -392,7 +392,7 @@ class Redlib {
         _media(d, o, o ?? _abs(base, thumb, via: via));
       }
       // Sizes only from the post's own picture or video: a thumbnail's size is a small crop's, not the picture's.
-      if (d['preview'] != null || d['url'] != null) _size(d, mb.contains('class="post_media_') ? mb : '');
+      if (d['preview'] != null || d['url'] != null) _size(d, mb.contains('class="post_thumbnail') ? '' : mb);
       rows.add(d);
     }
     final next = RegExp(r'href="\?[^"]*after=(t3_[a-z0-9]+)"').firstMatch(html)?.group(1);
