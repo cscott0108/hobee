@@ -601,6 +601,9 @@ class Following {
   static Future<int> mirrorTop(String source, {DateTime? now, DateTime? until, Future<bool> Function()? keepGoing}) async {
     final pid = followingProfile(source);
     if (pid == null) return 0;
+    // Told to stop before asking anything (Hobees is open while the background task runs): not a pass, so it
+    // doesn't hold off the next one for [mirrorEvery].
+    if (keepGoing != null && !await keepGoing()) return 0;
     final started = now ?? DateTime.now();
     _mirrorAt[source] = started;
     await Db.setCursor('mirror_at|$source', '${started.millisecondsSinceEpoch}');

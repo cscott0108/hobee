@@ -181,8 +181,8 @@ class BackgroundRefresh {
         if (n < 0 || !Following.refreshing(src)) break;
       }
       // The archive is behind: the mirror pass the foreground refresher would run (top pages' newest posts from
-      // a Redlib mirror), in whatever time this run has left.
-      if (now().isBefore(end) && Following.takeMirrorTurn(src)) {
+      // a Redlib mirror), in whatever time this run has left. Not while Hobees is open: its own refresher does it.
+      if (now().isBefore(end) && !await AppActive.openElsewhere(now: now) && Following.takeMirrorTurn(src)) {
         await Following.mirrorTop(src, until: end, keepGoing: () async => !await AppActive.openElsewhere(now: now));
       }
       await _noteRun(start, minutes: now().difference(start).inMinutes, checked: Following.checksDone - checks, posts: posts);
