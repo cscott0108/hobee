@@ -21,6 +21,7 @@ import 'dedupe.dart';
 import 'crash_log.dart';
 import 'load_all.dart';
 import 'masonry.dart';
+import 'media_sizes.dart';
 import 'filters.dart';
 import 'sub_search.dart';
 import 'sub_users.dart';
@@ -262,6 +263,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     Dedupe.version.addListener(_dedupeChanged);
     videoFrameHashing.addListener(_rebuildSoon);
     originalShapeGrid.addListener(_shapeChanged);
+    MediaSizes.version.addListener(_shapeChanged);
     Following.version.addListener(_followingSaved);
     followingKind.addListener(_rebuildSoon);
     MediaCheck.gone.addListener(_goneChanged);
@@ -295,6 +297,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     Dedupe.version.removeListener(_dedupeChanged);
     videoFrameHashing.removeListener(_rebuildSoon);
     originalShapeGrid.removeListener(_shapeChanged);
+    MediaSizes.version.removeListener(_shapeChanged);
     Following.version.removeListener(_followingSaved);
     followingKind.removeListener(_rebuildSoon);
     _folT?.cancel();
@@ -592,7 +595,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   /// Tile aspect ratios per section.
   List<List<double>> _aspects(List<_Section> secs, List<Entry> es, bool square) =>
-      [for (final s in secs) [for (final i in s.idx) tileAspect(es[i].item.aspect, square: square)]];
+      [for (final s in secs) [for (final i in s.idx) tileAspect(es[i].item.aspect ?? MediaSizes.aspect(es[i].item), square: square)]];
 
   Map<String, double> _tops(List<_Section> secs, List<Entry> es, bool square, double w) => sectionTops(
       [for (final s in secs) [for (final i in s.idx) '${es[i].post.id}#${es[i].index}']],
@@ -824,7 +827,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   /// One section as a masonry sliver; Square mode gives the old fixed grid.
   Widget _masonry(_Section s, Widget Function(int entryIndex, bool grouped) tile) {
-    final aspects = [for (final i in s.idx) tileAspect(entries[i].item.aspect, square: _square)];
+    final aspects = [for (final i in s.idx) tileAspect(entries[i].item.aspect ?? MediaSizes.aspect(entries[i].item), square: _square)];
     final groups = [for (final i in s.idx) entries[i].post.media.length > 1 ? entries[i].post.id : null];
     final pieces = sectionPieces(groups);
     if (pieces.length == 1 && !pieces.single.group) return masonrySliver(aspects, _cols, (j) => tile(s.idx[j], false));
@@ -1010,6 +1013,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                 _masonry(s, (i, grouped) {
                     final e = entries[i];
                     if (dupesOn && !textish) Dedupe.wantFrames(e.post); // no-op unless 'Compare video frames' is on
+                    if (!_square) MediaSizes.want(e.post, e.item); // a picture that came without its size
                     final dup = copies[e.post.id];
                     return GestureDetector(
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Viewer(entries: entries, start: i))),

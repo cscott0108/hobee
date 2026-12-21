@@ -59,8 +59,13 @@ void main() {
 			</svg></div><span>gallery</span></a>'''),
       post('ggg777', '', '<a href="/img/nosize.jpeg" class="post_media_image" ><img width="100%" height="100%" loading="lazy" '
           'alt="Post image" src="/img/nosize.jpeg"/></a>'),
+      post('hhh888', '', '<a class="post_thumbnail no_thumbnail" href="/r/sample_sub_a/comments/hhh888/a_title/" rel="nofollow">'
+          '<svg viewBox="0 0 100 106" width="140" height="53" xmlns="http://www.w3.org/2000/svg"><title>Thumbnail</title></svg>'
+          '<span>gallery</span></a>'),
     ].join('\n');
-    final posts = Redlib.parse('https://redlib.example', html, '').rows.map(Post.fromJson).whereType<Post>().toList();
+    final rows = Redlib.parse('https://redlib.example', html, '').rows;
+    expect(rows.last['preview'], isNull, reason: 'Redlib\'s link-icon placeholder is no picture size');
+    final posts = rows.take(4).map(Post.fromJson).whereType<Post>().toList();
     expect(posts, hasLength(4));
     expect(posts[0].media.first.aspect, closeTo(1080 / 1350, 1e-9));
     expect(posts[1].media.first.type, MediaType.video);
