@@ -20,6 +20,18 @@ class PublicFail implements Exception {
   String toString() => why;
 }
 
+/// How much of your Following list your own Redlib keeps fresh while the archive is behind.
+enum KeepFresh {
+  /// Your 30 most-viewed pages only (what public instances always get).
+  favourites,
+
+  /// Those, plus a slice of the others each pass, taking turns through the whole list.
+  rotation,
+
+  /// Those, plus all the others each pass, until the pass is done or its time is up.
+  all,
+}
+
 class RedlibConfig {
   /// Official list: github.com/redlib-org/redlib-instances (tested 2026-10-24; redlib.ducks.party served full HTML).
   static const defaults = [
@@ -40,6 +52,9 @@ class RedlibConfig {
   /// Load Reddit's pictures and videos through your own instance too, not straight from Reddit. Off by default.
   static final mediaVia = ValueNotifier<bool>(false);
 
+  /// Your own instance: which pages the mirror pass keeps fresh (Settings → Redlib → Keep fresh).
+  static final keepFresh = ValueNotifier<KeepFresh>(KeepFresh.rotation);
+
   /// SecuRDP's app-link key, for links set to "Only apps I allow"; sent as [keyHeader] to your own instance only.
   static final key = ValueNotifier<String?>(null);
   static const keyHeader = 'X-SecuRDP-Key';
@@ -51,6 +66,8 @@ class RedlibConfig {
     rssEnabled.value = sp.getBool('rssOn') ?? true;
     onlyOwn.value = sp.getBool('redlibOnlyOwn') ?? true;
     mediaVia.value = sp.getBool('redlibMedia') ?? false;
+    final kf = sp.getString('redlibKeepFresh');
+    keepFresh.value = KeepFresh.values.firstWhere((v) => v.name == kf, orElse: () => KeepFresh.rotation);
     key.value = sp.getString('securdpKey');
   }
 
@@ -61,6 +78,7 @@ class RedlibConfig {
     await sp.setBool('rssOn', rssEnabled.value);
     await sp.setBool('redlibOnlyOwn', onlyOwn.value);
     await sp.setBool('redlibMedia', mediaVia.value);
+    await sp.setString('redlibKeepFresh', keepFresh.value.name);
     final k = key.value;
     k == null ? await sp.remove('securdpKey') : await sp.setString('securdpKey', k);
   }
