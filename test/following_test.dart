@@ -778,6 +778,59 @@ void main() {
       expect(asked, hasLength(3));
     });
 
+    test('a background run leaves your Redlib to the app\'s pass, and stops once the app has caught up', () async {
+      Following.mirrorGap = const Duration(milliseconds: 1);
+      addTearDown(() {
+        PaceLog.inBackgroundTask = false;
+        RedlibConfig.preferred.value = RedlibConfig.defaults.first;
+        RedlibConfig.catchUpOnce.value = false;
+      });
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      RedlibConfig.preferred.value = 'http://127.0.0.1:8081';
+      final marked = <bool>[];
+      var calls = 0;
+      Following.mirrorPage = (f, after) async {
+        calls++;
+        marked.add(await Following.appPassRunning(src));
+        return PublicPage([], null, 'red.example');
+      };
+      Future<String> note() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        return (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror').note;
+      }
+
+      // The app's pass marks itself running while it asks, and clears the mark when done.
+      await Following.mirrorTop(src, now: t0);
+      expect(marked, isNotEmpty);
+      expect(marked, everyElement(isTrue));
+      expect(await Following.appPassRunning(src), isFalse);
+
+      // A background run while the app's pass runs asks nothing.
+      PaceLog.inBackgroundTask = true;
+      final sp = await SharedPreferences.getInstance();
+      await sp.setInt('mirrorRunning|$src', DateTime.now().millisecondsSinceEpoch);
+      calls = 0;
+      expect(await Following.mirrorTop(src, now: t0.add(const Duration(hours: 1))), 0);
+      expect(calls, 0);
+      expect(await note(), 'skipped=app_pass');
+
+      // A mark the app never cleared (Hobees closed mid-pass) runs out.
+      await sp.setInt('mirrorRunning|$src', DateTime.now().subtract(Following.appPassFresh).millisecondsSinceEpoch);
+      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 2)));
+      expect(calls, greaterThan(0));
+
+      // Catch up once in the background stops as soon as the app has finished it.
+      await RedlibConfig.setCatchUpOnce(true);
+      calls = 0;
+      Following.mirrorPage = (f, after) async {
+        if (++calls == 2) await RedlibConfig.setCatchUpOnce(false);
+        return PublicPage([], null, 'red.example');
+      };
+      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 3)));
+      expect(calls, 2);
+      expect(await note(), contains('yielded=caught_up_elsewhere'));
+    });
+
     test('catch up once goes at the fast pace when Fast catch-up is on, even after a caught-up pass', () async {
       Following.mirrorGap = const Duration(milliseconds: 2); // your own instance: 4 ms
       Following.mirrorFastGap = const Duration(milliseconds: 1);

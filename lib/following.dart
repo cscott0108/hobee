@@ -631,6 +631,27 @@ class Following {
   /// posts. Each page is read back until its posts reach the archive's newest one (at most [mirrorDepth] listing
   /// pages a pass), skipping what earlier passes already read. Stops early at [until] or when [keepGoing] says
   /// so (the background task's time limit, Hobees being opened). Returns how many posts it saved.
+  /// The app's Redlib pass marks itself running (refreshed on every request), so a background run doesn't ask your
+  /// Redlib for the same pages at the same time. A mark not refreshed within [appPassFresh] is a pass that ended
+  /// without clearing it (Hobees closed): ignored.
+  @visibleForTesting
+  static Duration appPassFresh = const Duration(minutes: 3);
+  static String _runKey(String source) => 'mirrorRunning|$source';
+
+  static Future<void> _markAppPass(String source, bool on) async {
+    final sp = await SharedPreferences.getInstance();
+    on ? await sp.setInt(_runKey(source), DateTime.now().millisecondsSinceEpoch) : await sp.remove(_runKey(source));
+  }
+
+  /// Background task: whether the app's own Redlib pass for [source] is running now.
+  @visibleForTesting
+  static Future<bool> appPassRunning(String source) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.reload();
+    final t = sp.getInt(_runKey(source));
+    return t != null && DateTime.now().millisecondsSinceEpoch - t < appPassFresh.inMilliseconds;
+  }
+
   static Future<int> mirrorTop(String source, {DateTime? now, DateTime? until, Future<bool> Function()? keepGoing}) async {
     final pid = followingProfile(source);
     if (pid == null) return 0;
@@ -643,6 +664,12 @@ class Following {
     // Told to stop before asking anything (Hobees is open while the background task runs): not a pass, so it
     // doesn't hold off the next one for [mirrorEvery].
     if (keepGoing != null && !await keepGoing()) return 0;
+    final bg = PaceLog.inBackgroundTask;
+    if (bg && await appPassRunning(source)) {
+      // The app's pass is going through your Redlib right now: this run leaves those pages to it.
+      PaceLog.marker('mirror', 'skipped=app_pass').ignore();
+      return 0;
+    }
     final started = now ?? DateTime.now();
     _mirrorAt[source] = started;
     await Db.setCursor('mirror_at|$source', '${started.millisecondsSinceEpoch}');
@@ -681,9 +708,22 @@ class Following {
     final gap0 = gap;
     var deep = false, fastOff = false; // a favourite needed more than one listing page; a 429 turned Fast catch-up off
     var why = ''; // the last failure, for the pace log (instance hosts and reasons only, no page names)
+    var yielded = ''; // a background run that stopped for the app's pass, or because the app finished Catch up once
     Future<bool> mayAsk() async {
       if (until != null && DateTime.now().isAfter(until)) return false;
       if (keepGoing != null && !await keepGoing()) return false;
+      if (bg) {
+        if (await appPassRunning(source)) {
+          yielded = 'app_pass';
+          return false;
+        }
+        if (once && !await RedlibConfig.catchUpPending()) {
+          yielded = 'caught_up_elsewhere';
+          return false;
+        }
+      } else {
+        await _markAppPass(source, true);
+      }
       if (requests > 0) await Future<void>.delayed(gap);
       requests++;
       return true;
@@ -774,6 +814,7 @@ class Following {
       // asked first next time.
       if (rest && !stopped && !down) nextKey = others[(others.indexOf(f) + 1) % others.length].key;
     }
+    if (!bg) await _markAppPass(source, false);
     if (nextKey != null) await Db.setCursor('mirror_next|$source', nextKey);
     // Caught up: every favourite needed just its newest listing page, with no rate limit. The next pass then goes
     // at the normal pace.
@@ -782,7 +823,7 @@ class Following {
     final caughtUp = once && !stopped && !down && inRow < mirrorGiveUp && i == pages.length;
     if (caughtUp) await RedlibConfig.setCatchUpOnce(false);
     PaceLog.marker('mirror', 'asked=$i;of=${pages.length};rest=$restCount;once=$once;gap_ms=${gap0.inMilliseconds};requests=$requests;posts=$added;slowed=$slowed;fast_off=$fastOff;'
-            'stopped=$stopped;down=$down;gave_up=${inRow >= mirrorGiveUp}${why.isEmpty ? '' : ';why=$why'}')
+            'stopped=$stopped;down=$down;gave_up=${inRow >= mirrorGiveUp}${yielded.isEmpty ? '' : ';yielded=$yielded'}${why.isEmpty ? '' : ';why=$why'}')
         .ignore();
     followingStatus.value = down
         ? '$lead · ${why == Redlib.keyRefused ? 'SecuRDP refused the key (Settings → Redlib)' : 'Secure path not connected · open SecuRDP'}'
