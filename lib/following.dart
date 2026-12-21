@@ -675,7 +675,8 @@ class Following {
     // Your own instance asks Reddit from your home connection: half the pace of a public one. With Fast
     // catch-up on, 3 s while your favourites are catching up (the last pass had to go back on some of them).
     final ownGap = mirrorGap * 2;
-    var fast = RedlibConfig.own && RedlibConfig.fastCatchUp.value && (await Db.cursor('mirror_caught|$source')).$1 != '1';
+    // Catch up once is a full catch-up: always at the fast pace when Fast catch-up is on.
+    var fast = RedlibConfig.own && RedlibConfig.fastCatchUp.value && (once || (await Db.cursor('mirror_caught|$source')).$1 != '1');
     var gap = RedlibConfig.own ? (fast ? mirrorFastGap : ownGap) : mirrorGap, stopped = false, down = false;
     final gap0 = gap;
     var deep = false, fastOff = false; // a favourite needed more than one listing page; a 429 turned Fast catch-up off

@@ -778,6 +778,34 @@ void main() {
       expect(asked, hasLength(3));
     });
 
+    test('catch up once goes at the fast pace when Fast catch-up is on, even after a caught-up pass', () async {
+      Following.mirrorGap = const Duration(milliseconds: 2); // your own instance: 4 ms
+      Following.mirrorFastGap = const Duration(milliseconds: 1);
+      addTearDown(() {
+        Following.mirrorFastGap = const Duration(seconds: 3);
+        RedlibConfig.preferred.value = RedlibConfig.defaults.first;
+        RedlibConfig.fastCatchUp.value = false;
+        RedlibConfig.catchUpOnce.value = false;
+      });
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      RedlibConfig.preferred.value = 'http://127.0.0.1:8081';
+      RedlibConfig.fastCatchUp.value = true;
+      Following.mirrorPage = (f, after) async => PublicPage([], null, 'red.example');
+      await Db.setCursor('mirror_caught|$src', '1'); // the last pass found everything caught up
+      Future<String> pass(int h) async {
+        await Following.mirrorTop(src, now: t0.add(Duration(hours: h)));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        return (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror').note;
+      }
+
+      expect(await pass(0), contains('gap_ms=4;'), reason: 'caught up: the normal pace');
+      await RedlibConfig.setCatchUpOnce(true);
+      expect(await pass(1), contains('gap_ms=1;'), reason: 'catch up once: fast');
+      RedlibConfig.fastCatchUp.value = false;
+      await RedlibConfig.setCatchUpOnce(true);
+      expect(await pass(2), contains('gap_ms=4;'), reason: 'Fast catch-up off: catch up once at the normal pace');
+    });
+
     test('fast catch-up: 3 s while catching up, 10 s once caught up, and off at the first rate limit', () async {
       Following.mirrorGap = const Duration(milliseconds: 2); // your own instance: 4 ms
       Following.mirrorFastGap = const Duration(milliseconds: 1);
