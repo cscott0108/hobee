@@ -583,12 +583,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final c = TextEditingController(text: cur);
               final v = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
                 title: const Text('Redlib instance'),
-                content: Column(mainAxisSize: MainAxisSize.min, children: [
-                  for (final d in RedlibConfig.defaults)
-                    ListTile(dense: true, title: Text(d), onTap: () => Navigator.pop(ctx, d)),
-                  TextField(controller: c, decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Custom https://… URL',
-                      helperText: 'Your own Redlib through a SecuRDP app link: http://127.0.0.1:<port>', helperMaxLines: 2)),
-                ]),
+                // Scrolls, so the text box stays above the keyboard.
+                content: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    for (final d in RedlibConfig.defaults)
+                      ListTile(dense: true, title: Text(d), onTap: () => Navigator.pop(ctx, d)),
+                    TextField(controller: c, decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Custom https://… URL',
+                        helperText: 'Your own Redlib through a SecuRDP app link: http://127.0.0.1:<port>', helperMaxLines: 2)),
+                  ]),
+                ),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
                   FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
