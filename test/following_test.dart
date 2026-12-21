@@ -6,7 +6,7 @@ import 'package:hobee/following.dart';
 import 'package:hobee/follows.dart';
 import 'package:hobee/models.dart';
 import 'package:hobee/pace_log.dart';
-import 'package:hobee/public_sources.dart' show PublicFail, PublicPage, Redlib, RedlibConfig;
+import 'package:hobee/public_sources.dart' show KeepFresh, PublicFail, PublicPage, Redlib, RedlibConfig;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -628,6 +628,52 @@ void main() {
       final m = (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror');
       expect(m.note, contains('down=true'));
       expect(m.note, contains('gave_up=false'));
+    });
+
+    test('your own Redlib also takes the other pages in turns, or all of them; public instances only the top', () async {
+      Following.mirrorGap = Duration.zero;
+      Following.mirrorMax = 1;
+      Following.mirrorSlice = 2;
+      addTearDown(() {
+        Following.mirrorMax = Following.favourites;
+        Following.mirrorSlice = 40;
+        RedlibConfig.preferred.value = RedlibConfig.defaults.first;
+        RedlibConfig.keepFresh.value = KeepFresh.rotation;
+      });
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      final asked = <String>[];
+      Following.mirrorPage = (f, after) async {
+        asked.add(f.key);
+        return PublicPage([], null, 'red.example');
+      };
+      Future<List<String>> pass(int h) async {
+        asked.clear();
+        await Following.mirrorTop(src, now: t0.add(Duration(hours: h)));
+        return [...asked];
+      }
+
+      // A public instance: the top page only, whatever Keep fresh says.
+      expect(await pass(0), hasLength(1));
+      final top = asked.single;
+
+      // Your own instance, rotation: the top page, then 2 of the other 3 a pass, carrying on where it stopped.
+      RedlibConfig.preferred.value = 'http://127.0.0.1:8081';
+      final first = await pass(1);
+      expect(first, hasLength(3));
+      expect(first.first, top);
+      final second = await pass(2);
+      expect(second.first, top);
+      final others = {...first.skip(1), ...second.skip(1)}..remove(top);
+      expect(others, hasLength(3), reason: 'two passes cover all the other pages');
+      expect(second[1], isNot(first[1]), reason: 'the next pass starts where the last one stopped');
+      expect(followingStatus.value, contains('and 2 more through your Redlib'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect((await PaceLog.all()).lastWhere((e) => e.kind == 'mirror').note, contains('rest=2'));
+
+      RedlibConfig.keepFresh.value = KeepFresh.all;
+      expect(await pass(3), hasLength(4), reason: 'all pages: the whole list');
+      RedlibConfig.keepFresh.value = KeepFresh.favourites;
+      expect(await pass(4), [top]);
     });
 
     test('a background run does the mirror pass too, and the 30-minute wait holds across runs', () async {

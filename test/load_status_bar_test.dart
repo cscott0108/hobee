@@ -43,6 +43,12 @@ void main() {
         reason: 'no age when nothing newer came in');
     expect(loadStatusLine(following: true, busy: false, followingLine: 'Update stopped (timed out) · pull down to retry', newer: 0, older: 0),
         startsWith('Update stopped'));
+    // A mirror pass cut off by your SecuRDP link keeps its reason up, not "Done".
+    expect(loadStatusLine(following: true, busy: false, followingLine: 'Archive is behind · Secure path not connected · open SecuRDP', newer: 2, older: 549),
+        'Archive is behind · Secure path not connected · open SecuRDP · +2 newer · +549 older');
+    expect(stoppedLine('Archive is behind · SecuRDP refused the key (Settings → Redlib)'), isTrue);
+    expect(stoppedLine('Archive is behind · checked your top 30 through a Redlib mirror'), isFalse);
+    expect(stoppedLine(null), isFalse);
   });
 
   test('the top bar gets a shorter line', () {

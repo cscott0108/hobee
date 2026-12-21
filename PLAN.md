@@ -106,6 +106,7 @@ Rescoped 2026-12-20: the Internet proxy plan is dropped for now. Redlib runs on 
 - "Pictures and videos through my Redlib" (off by default): Reddit media (`/img/`, `/preview/`, `/thumb/`, `/vid/` + `/hls/`) stays on the instance instead of going straight to Reddit. The switch explains the trade-offs.
 - SecuRDP key for "Only apps I allow": asked once with `app.securdp.action.REQUEST_LINK_KEY`, sent as `X-SecuRDP-Key` to the own instance only (Dart HTTP, images, video player); `403` + `X-SecuRDP: key-refused` is shown as such.
 - The mirror pass asks the own instance at half the public pace and stops at once when the link is down. Server status checks `/settings` (tunnel) then a listing (Reddit).
+- Keep fresh (own instance only): Favourites (top 30), Rotation (default: plus ~40 other pages a pass, in turns through the whole list, 2 listing pages deep) or All pages (until the pass is done or its time is up; the next pass carries on). A new refresh cuts a long pass short.
 - Later, only if needed: an allow-list CONNECT proxy (archives, i.imgur.com, RedGIFs, Reddit media, web.archive.org, GitHub) for privacy on untrusted Wi-Fi. Nothing there is blocked today.
 
 ## Already present (verify only)

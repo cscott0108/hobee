@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'public_sources.dart' show RedlibConfig;
+import 'public_sources.dart' show KeepFresh, RedlibConfig;
 import 'securdp.dart';
 
 /// Settings for your own Redlib, reached through a SecuRDP app link. Shown while the preferred instance is one
@@ -23,6 +23,20 @@ class OwnRedlibTiles extends StatelessWidget {
       '• Posts saved while it\'s on point at the tunnel: their pictures don\'t load while SecuRDP is disconnected '
       '(until the archive\'s copy replaces them).\n'
       '• RedGIFs, Imgur and other sites still load directly either way.';
+
+  static const keepFreshLabel = {
+    KeepFresh.favourites: 'Favourites',
+    KeepFresh.rotation: 'Rotation',
+    KeepFresh.all: 'All pages',
+  };
+
+  static const keepFreshText = {
+    KeepFresh.favourites: 'Favourites: your 30 most-viewed pages, read back up to 6 listing pages each.',
+    KeepFresh.rotation: 'Rotation: your favourites, plus about 40 more pages a pass, taking turns through your '
+        'whole list.',
+    KeepFresh.all: 'All pages: your favourites, then every other page until the pass is done or its time is up '
+        '(the next pass carries on). Most requests from your home address.',
+  };
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -70,6 +84,26 @@ class OwnRedlibTiles extends StatelessWidget {
                   RedlibConfig.mediaVia.value = v;
                   RedlibConfig.save();
                 },
+              ),
+            ),
+            ValueListenableBuilder(
+              valueListenable: RedlibConfig.keepFresh,
+              builder: (_, k, _) => ListTile(
+                key: const Key('redlib-keep-fresh'),
+                leading: const Icon(Icons.autorenew),
+                title: const Text('Keep fresh through my Redlib'),
+                subtitle: Text('${keepFreshText[k]!}\n'
+                    'Only while the archive is a few hours or more behind; at most one pass every 30 minutes.'),
+                isThreeLine: true,
+                trailing: DropdownButton<KeepFresh>(
+                  value: k,
+                  items: [for (final v in KeepFresh.values) DropdownMenuItem(value: v, child: Text(keepFreshLabel[v]!))],
+                  onChanged: (v) {
+                    if (v == null) return;
+                    RedlibConfig.keepFresh.value = v;
+                    RedlibConfig.save();
+                  },
+                ),
               ),
             ),
             ValueListenableBuilder(

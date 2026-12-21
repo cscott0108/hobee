@@ -115,7 +115,7 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
       if (_disposed) return;
       notifyListeners();
       // An update that stopped stays up, so you see why.
-      if (_following && (followingStatus.value?.startsWith('Update stopped') ?? false)) return;
+      if (_following && stoppedLine(followingStatus.value)) return;
       _hide = Timer(LoadStatus.linger, () => _show(false));
       unawaited(ArchiveLag.check());
     }
@@ -175,6 +175,15 @@ class LoadStatusLine extends StatelessWidget {
   }
 }
 
+/// Whether the Following line says why an update stopped (a failed batch, or your SecuRDP link down or refusing
+/// the key during a mirror pass): the bar keeps it up instead of "Done", so you see why.
+@visibleForTesting
+bool stoppedLine(String? line) =>
+    line != null &&
+    (line.startsWith('Update stopped') ||
+        line.contains('Secure path not connected') ||
+        line.contains('SecuRDP refused the key'));
+
 /// The bar's text. [newest]: the newest post's created_utc (seconds), for "newest 2h ago" once done.
 @visibleForTesting
 String loadStatusLine({
@@ -188,7 +197,7 @@ String loadStatusLine({
 }) {
   final counts = '+$newer newer · +$older older';
   if (busy) return '${following ? (followingLine ?? 'Updating…') : 'Loading posts…'} · $counts';
-  if (following && (followingLine?.startsWith('Update stopped') ?? false)) return '$followingLine · $counts';
+  if (following && stoppedLine(followingLine)) return '$followingLine · $counts';
   final age = newer > 0 && newest > 0 ? shortAge(newest, now: now) : '';
   return 'Done · $counts${age.isEmpty ? '' : ' · newest ${age == 'now' ? 'just now' : '$age ago'}'}';
 }

@@ -11,7 +11,7 @@ import 'db.dart';
 import 'follows.dart';
 import 'models.dart';
 import 'pace_log.dart';
-import 'public_sources.dart' show PublicFail, PublicPage, Redlib, RedlibConfig;
+import 'public_sources.dart' show KeepFresh, PublicFail, PublicPage, Redlib, RedlibConfig;
 import 'sub_search.dart' show isSubSearch, subParts;
 
 /// Following feed (no login): every subreddit and user of a profile, merged by date.
@@ -517,11 +517,18 @@ class Following {
   // ---- Mirror fallback: while the archive is behind, the top pages' newest posts come from a Redlib mirror. ----
 
   /// At most this many pages (your most-viewed ones) are asked.
-  static const mirrorMax = favourites;
+  static int mirrorMax = favourites;
 
   /// Per page, at most this many listing pages (25 posts each) are read in one pass, going back until the posts
   /// reach the archive's newest one. Later passes start where the last one stopped, so they mostly need one.
   static const mirrorDepth = 6;
+
+  /// Your own Redlib with Keep fresh on "Favourites + rotation": this many of your other pages a pass, taking
+  /// turns through the whole list. Test seam.
+  static int mirrorSlice = 40;
+
+  /// Listing pages read back per pass for those other pages (your favourites get [mirrorDepth]).
+  static const mirrorRestDepth = 2;
 
   /// Pause between mirror requests, so one volunteer-run mirror isn't hammered.
   static Duration mirrorGap = const Duration(seconds: 5);
@@ -600,6 +607,22 @@ class Following {
       top = [...follows]..sort((a, b) => newest[b.key]!.compareTo(newest[a.key]!));
     }
     top = top.take(mirrorMax).toList();
+    // Your own instance can do more than the top pages (Settings → Redlib → Keep fresh): the others take turns,
+    // in a fixed order, starting where the last pass stopped.
+    final keep = RedlibConfig.own ? RedlibConfig.keepFresh.value : KeepFresh.favourites;
+    final inTop = {for (final f in top) f.key};
+    final others = keep == KeepFresh.favourites
+        ? <Follow>[]
+        : ([for (final f in follows) if (!inTop.contains(f.key)) f]..sort((a, b) => a.key.compareTo(b.key)));
+    var start = 0;
+    if (others.isNotEmpty) {
+      final from = (await Db.cursor('mirror_next|$source')).$1;
+      if (from != null) start = others.indexWhere((f) => f.key.compareTo(from) >= 0);
+      if (start < 0) start = 0;
+    }
+    final restCount = keep == KeepFresh.all ? others.length : (others.length < mirrorSlice ? others.length : mirrorSlice);
+    final pages = [...top, for (var k = 0; k < restCount; k++) others[(start + k) % others.length]];
+    String? nextKey; // the page the next pass starts the rotation at
     var added = 0, inRow = 0, i = 0, requests = 0, slowed = 0;
     // Your own instance asks Reddit from your home connection: half the pace of a public one.
     var gap = RedlibConfig.own ? mirrorGap * 2 : mirrorGap, stopped = false, down = false;
@@ -612,21 +635,22 @@ class Following {
       return true;
     }
 
-    for (final f in top) {
+    for (final f in pages) {
       if (inRow >= mirrorGiveUp || stopped || down) break;
       i++;
+      final rest = i > top.length;
       // The archive has everything up to its newest post; below that the mirror isn't needed.
       final floor = (await _state(source, f)).newest ?? 0;
       var mark = await _mirrorMark(source, f);
       if (mark != null && mark.top < floor) mark = null; // stale: the archive passed it
       int? top0, bottom;
       String? bottomId, after;
-      for (var depth = 1; depth <= mirrorDepth; depth++) {
+      for (var depth = 1; depth <= (rest ? mirrorRestDepth : mirrorDepth); depth++) {
         if (!await mayAsk()) {
           stopped = true;
           break;
         }
-        followingStatus.value = 'Archive is behind · newest posts from a Redlib mirror: $i of ${top.length}'
+        followingStatus.value = 'Archive is behind · newest posts from a Redlib mirror: $i of ${pages.length}'
             '${depth > 1 ? ' (going back, page $depth)' : ''}';
         PublicPage pg;
         try {
@@ -681,8 +705,12 @@ class Following {
         }
       }
       if (top0 != null && bottom != null && bottomId != null) await _setMirrorMark(source, f, top0, bottom, bottomId);
+      // A rotation page that was asked (even if it failed) is done; one cut off by a stop or a closed tunnel is
+      // asked first next time.
+      if (rest && !stopped && !down) nextKey = others[(others.indexOf(f) + 1) % others.length].key;
     }
-    PaceLog.marker('mirror', 'asked=$i;of=${top.length};requests=$requests;posts=$added;slowed=$slowed;'
+    if (nextKey != null) await Db.setCursor('mirror_next|$source', nextKey);
+    PaceLog.marker('mirror', 'asked=$i;of=${pages.length};rest=$restCount;requests=$requests;posts=$added;slowed=$slowed;'
             'stopped=$stopped;down=$down;gave_up=${inRow >= mirrorGiveUp}${why.isEmpty ? '' : ';why=$why'}')
         .ignore();
     followingStatus.value = down
@@ -690,8 +718,12 @@ class Following {
         : inRow >= mirrorGiveUp
         ? 'Archive is behind · the Redlib mirror refused, so only archive posts for now'
         : stopped
-            ? 'Archive is behind · checked $i of your top ${top.length} through a Redlib mirror'
-            : 'Archive is behind · checked your top ${top.length} through a Redlib mirror';
+            ? (restCount == 0
+                ? 'Archive is behind · checked $i of your top ${top.length} through a Redlib mirror'
+                : 'Archive is behind · checked $i of ${pages.length} pages through your Redlib')
+            : restCount == 0
+                ? 'Archive is behind · checked your top ${top.length} through a Redlib mirror'
+                : 'Archive is behind · checked your top ${top.length} and $restCount more through your Redlib';
     return added;
   }
 
@@ -957,7 +989,10 @@ class FollowingRefresher {
         while (gen == _gen) {
           final n = await Following.fetchMore(source, fromStart: first && fromStart);
           first = false;
-          if (gen == _gen && Following.takeMirrorTurn(source)) await Following.mirrorTop(source);
+          if (gen == _gen && Following.takeMirrorTurn(source)) {
+            // A new refresh (or leaving the list) cuts a long pass short; the next one carries on.
+            await Following.mirrorTop(source, keepGoing: () async => gen == _gen);
+          }
           if (n < 0 || !Following.refreshing(source)) break;
         }
       } catch (e) {
