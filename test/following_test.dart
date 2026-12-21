@@ -606,7 +606,7 @@ void main() {
       expect(asked, isEmpty, reason: 'past the time limit: nothing asked');
       expect(followingStatus.value, contains('checked 1 of your top'));
       var calls = 0;
-      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 2)), keepGoing: () async => calls++ < 1);
+      await Following.mirrorTop(src, now: t0.add(const Duration(hours: 2)), keepGoing: () async => calls++ < 2);
       expect(asked.length, 1, reason: 'stops when told to (Hobees was opened)');
       await Future<void>.delayed(const Duration(milliseconds: 50));
       m = (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror');
@@ -740,6 +740,18 @@ void main() {
       asked.clear();
       expect(await BackgroundRefresh.run(), isTrue);
       expect(asked, isEmpty, reason: 'the last pass was just now');
+    });
+
+    test('a pass told to stop before its first request doesn\'t count, so it doesn\'t hold off the next one', () async {
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      final asked = <String>[];
+      Following.mirrorPage = mirrorOf({'r/aa': [9000]}, asked);
+      expect(await Following.mirrorTop(src, now: t0, keepGoing: () async => false), 0);
+      expect(asked, isEmpty);
+      expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 1))), isTrue);
+      Following.debugReset(); // a new isolate: only the saved time is left
+      await Following.fetchMore(src, now: t0); // loads it at the round end
+      expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 1))), isTrue, reason: 'nothing saved either');
     });
 
     test('only while the archive is behind, Redlib is on, and not again within 30 minutes', () {
