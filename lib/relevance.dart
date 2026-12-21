@@ -95,8 +95,9 @@ RQuery parseQuery(String q) {
 
 // ---------- documents ----------
 
-const fieldNames = ['title', 'flair', 'text', 'link', 'subreddit'];
-const _fieldW = [3.0, 2.0, 1.0, 1.5, 1.0];
+// 'user' is the post's author: a search for a name finds that user's posts even when no title mentions it.
+const fieldNames = ['title', 'flair', 'text', 'link', 'subreddit', 'user'];
+const _fieldW = [3.0, 2.0, 1.0, 1.5, 1.0, 1.0];
 
 /// Plain data so ranking can run in an isolate.
 class RDoc {
@@ -164,7 +165,7 @@ Map<int, RHit> rankDocs(List<RDoc> docs, RQuery q, {int? now}) {
   if (docs.isEmpty) return out;
   final pos = q.pos.toList();
   final neg = q.terms.where((t) => t.neg).toList();
-  final toks = [for (final d in docs) [for (final f in d.fields) _words(f)]];
+  final toks = [for (final d in docs) [for (final f in [...d.fields, d.author]) _words(f)]];
   final nf = fieldNames.length;
   final avg = List<double>.filled(nf, 1);
   for (var f = 0; f < nf; f++) {

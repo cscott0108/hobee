@@ -73,4 +73,17 @@ void main() {
     final h = rankDocs(docs, parseQuery('movie'));
     expect(h[0]!.why, 'flair');
   });
+
+  test('a plain search for a username finds that user\'s posts, below posts that use the word in the title', () {
+    final docs = [
+      d('evening walk', author: 'sampleuserone'),
+      d('nothing here', author: 'sampleusertwo'),
+      d('sampleuserone is back', author: 'sampleusertwo', t: 1),
+      d('another one', author: 'sampleuserone'),
+    ];
+    final r = rankDocs(docs, parseQuery('sampleuserone'));
+    expect(r.keys.toSet(), {0, 2, 3}, reason: 'matched by username as well as by title');
+    expect(r[2]!.score, greaterThan(r[0]!.score), reason: 'a title match ranks above a username-only match');
+    expect(r[0]!.why, 'user');
+  });
 }
