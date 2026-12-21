@@ -68,6 +68,8 @@ void main() {
     expect(asked, hasLength(1), reason: 'measured once');
     expect(MediaSizes.aspect(p.media.single), closeTo(0.75, 1e-9));
     expect(bumps, 1, reason: 'the grid lays out again');
+    expect(await savedAspect('src', 'a'), isNull, reason: 'saved in batches, not one write per picture');
+    await MediaSizes.flush();
     expect(await savedAspect('src', 'a'), closeTo(0.75, 1e-9));
     expect(await savedAspect('other', 'a'), closeTo(0.75, 1e-9));
 
@@ -76,5 +78,18 @@ void main() {
     MediaSizes.want(q, q.media.single);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(asked, hasLength(1));
+  });
+
+  test('a post\'s copies are found by id through an index, not by reading every saved post', () async {
+    final d = await Db.db;
+    final plan = await d.rawQuery('EXPLAIN QUERY PLAN SELECT source, json FROM posts WHERE id=?', ['a']);
+    expect(plan.map((r) => '${r['detail']}').join(' '), contains('idx_posts_id'));
+  });
+
+  test('sizes measured together are saved in one go', () async {
+    await Db.savePosts('src', [post('a'), post('b')]);
+    await Db.setPostSizes({'a': (100, 200), 'b': (300, 100)});
+    expect(await savedAspect('src', 'a'), closeTo(0.5, 1e-9));
+    expect(await savedAspect('src', 'b'), closeTo(3, 1e-9));
   });
 }

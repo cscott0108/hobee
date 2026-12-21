@@ -71,15 +71,39 @@ class MediaSizes {
   static Future<void> found(Post p, MediaItem m, int w, int h) async {
     if (w <= 0 || h <= 0) return;
     _aspect[m.thumb] = w / h;
-    if (p.media.length == 1) await Db.setPostSize(p.id, w, h);
+    if (p.media.length == 1) {
+      // Saved together every few seconds rather than one write per picture.
+      _unsaved[p.id] = (w, h);
+      _save ??= Timer(saveEvery, flush);
+    }
     _bump ??= Timer(const Duration(milliseconds: 400), () {
       _bump = null;
       version.value++;
     });
   }
 
+  static final _unsaved = <String, (int, int)>{};
+  static Timer? _save;
+  @visibleForTesting
+  static Duration saveEvery = const Duration(seconds: 3);
+
+  /// Saves the sizes measured since the last save.
+  static Future<void> flush() async {
+    _save?.cancel();
+    _save = null;
+    if (_unsaved.isEmpty) return;
+    final batch = Map.of(_unsaved);
+    _unsaved.clear();
+    try {
+      await Db.setPostSizes(batch);
+    } catch (_) {}
+  }
+
   @visibleForTesting
   static void debugReset() {
+    _unsaved.clear();
+    _save?.cancel();
+    _save = null;
     _aspect.clear();
     _asked.clear();
     _queue.clear();

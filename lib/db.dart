@@ -54,7 +54,7 @@ class Db {
 
   static Future<Database> get db async {
     if (_db != null) return _db!;
-    _db = await openDatabase(p.join(await getDatabasesPath(), Space.dbFile(fileName)), version: 13, onUpgrade: (db, o, n) async {
+    _db = await openDatabase(p.join(await getDatabasesPath(), Space.dbFile(fileName)), version: 14, onUpgrade: (db, o, n) async {
       if (o < 2) await _v2(db);
       if (o < 3) await _v3(db);
       if (o < 4) await _v4(db);
@@ -67,6 +67,7 @@ class Db {
       if (o < 11) await _v11(db);
       if (o < 12) await _v12(db);
       if (o < 13) await _v13(db);
+      if (o < 14) await _v14(db);
     }, onCreate: (db, v) async {
       await db.execute('CREATE TABLE posts(source TEXT, id TEXT, created INTEGER, json TEXT, PRIMARY KEY(source,id))');
       await db.execute('CREATE INDEX idx_src_created ON posts(source, created)');
@@ -82,8 +83,15 @@ class Db {
       await _v11(db);
       await _v12(db);
       await _v13(db);
+      await _v14(db);
     });
     return _db!;
+  }
+
+  /// v14: posts by id alone (every feed's copy of one post), for saving a measured picture size. Without it each
+  /// save read every saved post, and everything else waited behind those reads.
+  static Future<void> _v14(Database db) async {
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_posts_id ON posts(id)');
   }
 
   /// v13: removed posts whose media the host refused or deleted (see RemovedMedia): they show as text posts.
@@ -487,16 +495,24 @@ class Db {
   }
 
   /// Save a measured media size into every saved copy of post [id] that has none.
-  static Future<void> setPostSize(String id, int w, int h) async {
+  static Future<void> setPostSize(String id, int w, int h) => setPostSizes({id: (w, h)});
+
+  /// Measured picture sizes, by post id, saved into every copy of each post in one transaction.
+  static Future<void> setPostSizes(Map<String, (int, int)> sizes) async {
+    if (sizes.isEmpty) return;
     final d = await db;
-    final rows = await d.rawQuery('SELECT source, json FROM posts WHERE id=?', [id]);
-    for (final r in rows) {
-      try {
-        final m = jsonDecode(r['json'] as String) as Map<String, dynamic>;
-        if (!setMediaSize(m, w, h)) continue;
-        await d.update('posts', {'json': jsonEncode(m)}, where: 'source=? AND id=?', whereArgs: [r['source'], id]);
-      } catch (_) {}
-    }
+    await d.transaction((t) async {
+      for (final MapEntry(key: id, value: (w, h)) in sizes.entries) {
+        final rows = await t.rawQuery('SELECT source, json FROM posts WHERE id=?', [id]);
+        for (final r in rows) {
+          try {
+            final m = jsonDecode(r['json'] as String) as Map<String, dynamic>;
+            if (!setMediaSize(m, w, h)) continue;
+            await t.update('posts', {'json': jsonEncode(m)}, where: 'source=? AND id=?', whereArgs: [r['source'], id]);
+          } catch (_) {}
+        }
+      }
+    });
   }
 
   /// Posts of [source], newest first (read in chunks; big feeds are decoded off the UI thread).
