@@ -67,6 +67,9 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final _search = TextEditingController();
+  String _q = '';
+
   @override
   void initState() {
     super.initState();
@@ -77,6 +80,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     Auth.i.removeListener(_r);
+    _search.dispose();
     super.dispose();
   }
 
@@ -88,12 +92,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
       backgroundColor: Colors.transparent,
       appBar: AppBar(flexibleSpace: const GlassBar(), title: const Text('Settings')),
       body: ListView(padding: bodyPadding(context, h: 0, v: 0), children: [
-        const _Head('Updates', Icons.system_update),
-        const UpdateSettings(),
-        const _Head('Privacy and security', Icons.shield_outlined),
-        const AppLockSettings(),
-        const NetworkSettingsTile(),
-        ValueListenableBuilder(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: TextField(
+            key: const Key('settings-search'),
+            controller: _search,
+            onChanged: (v) => setState(() => _q = v),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'Search settings',
+              border: const OutlineInputBorder(),
+              isDense: true,
+              suffixIcon: _q.isEmpty
+                  ? null
+                  : IconButton(
+                      key: const Key('settings-search-clear'),
+                      icon: const Icon(Icons.close),
+                      tooltip: 'Clear',
+                      onPressed: () => setState(() {
+                        _search.clear();
+                        _q = '';
+                      }),
+                    ),
+            ),
+          ),
+        ),
+        ...settingsMatching(_q, [
+        const SettingsHead('Updates', Icons.system_update),
+        const SettingsRow('updates check for updates github release download install new version', UpdateSettings()),
+        const SettingsHead('Privacy and security', Icons.shield_outlined),
+        const SettingsRow('app lock pin fingerprint face unlock lock after leaving hide in recent apps screenshots app switcher locked lists privacy', secret: 'panic profile', AppLockSettings()),
+        const SettingsRow('wi-fi wifi safety trusted networks mobile data vpn connection home network', NetworkSettingsTile()),
+        SettingsRow('', secret: 'flip face down|covered and dark', ValueListenableBuilder(
           valueListenable: HideGestures.sensors,
           builder: (_, sensors, _) => Column(mainAxisSize: MainAxisSize.min, children: [
             if (sensors['accelerometer'] ?? true)
@@ -127,15 +157,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if ((sensors['light'] ?? true))
               _HideDelay(key: const Key('hide-dark-delay'), on: HideGestures.dark, tenths: HideGestures.darkTenths, what: 'Covered and dark for'),
           ]),
-        ),
-        const _Head('Following and background refresh', Icons.sync),
-        ListTile(
+        )),
+        const SettingsHead('Following and background refresh', Icons.sync),
+        SettingsRow('following lists profiles import subreddits users', ListTile(
           leading: const Icon(Icons.playlist_add_check),
           title: const Text('Following lists'),
           subtitle: const Text('Import subreddits and users into profiles, to browse them without logging in.'),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FollowsScreen())),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('background refresh only on wi-fi wifi only while charging how often list to refresh last run', ValueListenableBuilder(
           valueListenable: BackgroundRefresh.enabled,
           builder: (_, on, _) => Column(mainAxisSize: MainAxisSize.min, children: [
             SwitchListTile(
@@ -218,8 +248,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
           ]),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('faster following updates two at a time archive speed', ValueListenableBuilder(
           valueListenable: Following.twoAtATime,
           builder: (_, on, _) => SwitchListTile(
             key: const Key('two-at-a-time'),
@@ -229,8 +259,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: Following.setTwoAtATime,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('check quiet pages at night hour bedtime inactive', ValueListenableBuilder(
           valueListenable: Following.nightHour,
           builder: (_, h, _) => ListTile(
             leading: const Icon(Icons.bedtime_outlined),
@@ -243,10 +273,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onChanged: (v) => Following.setNightHour(v ?? 4),
             ),
           ),
-        ),
-        const PaceLogTile(),
-        const _Head('Viewing', Icons.photo_outlined),
-        ValueListenableBuilder(
+        )),
+        const SettingsRow('archive pace log save log rate limit slow requests', PaceLogTile()),
+        const SettingsHead('Viewing', Icons.photo_outlined),
+        SettingsRow('theme dark light auto mode', ValueListenableBuilder(
           valueListenable: themeMode,
           builder: (_, m, _) => ListTile(
             leading: const Icon(Icons.dark_mode),
@@ -265,8 +295,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               },
             ),
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('grid original shape square tiles', ValueListenableBuilder(
           valueListenable: originalShapeGrid,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Grid: original shape'),
@@ -274,8 +304,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => originalShapeGrid.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('original quality resolution preview full size', ValueListenableBuilder(
           valueListenable: originalQuality,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Original quality'),
@@ -283,8 +313,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => originalQuality.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('load next pictures ahead prefetch preload memory swipe', ValueListenableBuilder(
           valueListenable: prefetchAhead,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Load next pictures ahead'),
@@ -292,8 +322,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => prefetchAhead.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('clean up compression jpeg artifacts blocky', ValueListenableBuilder(
           valueListenable: cleanJpegs,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Clean up compression'),
@@ -301,8 +331,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => cleanJpegs.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('keep screen on awake brightness sleep timeout turn off no touch', ValueListenableBuilder(
           valueListenable: ScreenAwake.mode,
           builder: (_, m, _) => Column(children: [
             ListTile(
@@ -334,9 +364,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
           ]),
-        ),
-        const _Head('Videos', Icons.smart_display_outlined),
-        ValueListenableBuilder(
+        )),
+        const SettingsHead('Videos', Icons.smart_display_outlined),
+        SettingsRow('start videos muted sound audio', ValueListenableBuilder(
           valueListenable: VideoPrefs.startMuted,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Start videos muted'),
@@ -344,8 +374,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => VideoPrefs.startMuted.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('start videos paused autoplay play', ValueListenableBuilder(
           valueListenable: VideoPrefs.startPaused,
           builder: (_, on, _) => SwitchListTile(
             key: const Key('video-start-paused'),
@@ -354,8 +384,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => VideoPrefs.startPaused.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow("don't pause other audio music podcasts mix", ValueListenableBuilder(
           valueListenable: VideoPrefs.mixAudio,
           builder: (_, on, _) => SwitchListTile(
             key: const Key('video-mix-audio'),
@@ -364,10 +394,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => VideoPrefs.mixAudio.value = v,
           ),
-        ),
-        const _Head('Downloads', Icons.download_outlined),
-        const SavedGalleryTile(),
-        ValueListenableBuilder(
+        )),
+        const SettingsHead('Downloads', Icons.download_outlined),
+        const SettingsRow('hobees gallery back up backup restore export saved private', SavedGalleryTile()),
+        SettingsRow('save downloads to hobees gallery phone gallery location folder', ValueListenableBuilder(
           valueListenable: saveTo,
           builder: (_, to, _) => ListTile(
             key: const Key('save-to'),
@@ -384,8 +414,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onChanged: (v) => saveTo.value = v ?? SaveTo.hobees,
             ),
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('save the original file png', ValueListenableBuilder(
           valueListenable: saveOriginalBytes,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Save the original file'),
@@ -393,8 +423,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => saveOriginalBytes.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('clean downloads remove metadata exif gps privacy', ValueListenableBuilder(
           valueListenable: cleanDownloads,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Clean downloads (remove metadata)'),
@@ -402,10 +432,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => cleanDownloads.value = v,
           ),
-        ),
-        const _Head('Content filters', Icons.filter_alt_outlined),
+        )),
+        const SettingsHead('Content filters', Icons.filter_alt_outlined),
         const ListTile(dense: true, subtitle: Text('All off by default, so nothing is hidden.')),
-        ValueListenableBuilder(
+        SettingsRow('hide 18+ posts adult nsfw filter', ValueListenableBuilder(
           valueListenable: hideAdult,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Hide 18+ posts'),
@@ -413,8 +443,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => hideAdult.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('hide viewed users seen profiles filter', ValueListenableBuilder(
           valueListenable: Viewed.hide,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Hide viewed users'),
@@ -422,8 +452,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => Viewed.hide.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('collapse duplicates deep search reposts dedupe', ValueListenableBuilder(
           valueListenable: hideDupesDeep,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Collapse duplicates in Deep Search'),
@@ -431,8 +461,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => hideDupesDeep.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('compare video frames duplicates reuploads dedupe', ValueListenableBuilder(
           valueListenable: videoFrameHashing,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Compare video frames'),
@@ -444,8 +474,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => videoFrameHashing.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('hide gone pictures deleted filter', ValueListenableBuilder(
           valueListenable: hideGone,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Hide gone pictures'),
@@ -453,8 +483,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => hideGone.value = v,
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('hide removed posts deleted filter', ValueListenableBuilder(
           valueListenable: hideRemoved,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Hide removed posts'),
@@ -462,9 +492,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) => hideRemoved.value = v,
           ),
-        ),
-        const _Head('Sources and login', Icons.cloud_outlined),
-        ListTile(
+        )),
+        const SettingsHead('Sources and login', Icons.cloud_outlined),
+        SettingsRow('reddit client id login oauth', ListTile(
           leading: const Icon(Icons.key),
           title: const Text('Reddit client ID'),
           subtitle: Text(a.clientId ?? 'Not set. Tap to paste'),
@@ -472,18 +502,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             final id = await askClientId(context);
             if (id != null) await a.setClientId(id);
           },
-        ),
-        ListTile(
+        )),
+        SettingsRow('log in log out logged in reddit account', ListTile(
           leading: const Icon(Icons.person),
           title: Text(a.loggedIn ? 'Logged in as u/${a.username ?? '…'}' : 'Not logged in'),
           trailing: a.loggedIn
               ? TextButton(onPressed: () => a.logout(), child: const Text('Log out'))
               : FilledButton(onPressed: () => startLogin(context), child: const Text('Log in')),
-        ),
+        )),
         if (a.lastError != null) ListTile(title: Text(a.lastError!, style: const TextStyle(color: accent))),
-        if (!a.loggedIn) const RedditSessionSettings(),
-        const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Text('Deep profile archives (drag to reorder)', style: TextStyle(fontWeight: FontWeight.w600))),
-        ValueListenableBuilder(
+        if (!a.loggedIn) const SettingsRow('reddit session log in import my subscriptions', RedditSessionSettings()),
+        const SettingsRow('deep profile archives pullpush arctic shift reorder', Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Text('Deep profile archives (drag to reorder)', style: TextStyle(fontWeight: FontWeight.w600)))),
+        SettingsRow('deep profile archives pullpush arctic shift reorder', ValueListenableBuilder(
           valueListenable: ArchiveConfig.order,
           builder: (_, order, _) => ValueListenableBuilder(
             valueListenable: ArchiveConfig.enabled,
@@ -515,8 +545,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('pullpush api key archives', ValueListenableBuilder(
           valueListenable: ArchiveConfig.pullpushKey,
           builder: (_, k, _) => ListTile(
             leading: const Icon(Icons.key_outlined),
@@ -535,8 +565,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (v != null) await ArchiveConfig.setPullpushKey(v);
             },
           ),
-        ),
-        ListTile(
+        )),
+        SettingsRow('test archives ping pullpush arctic shift', ListTile(
           leading: const Icon(Icons.network_check),
           title: const Text('Test archives'),
           subtitle: const Text('Ping PullPush and Arctic Shift and show the HTTP result'),
@@ -552,10 +582,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
             ));
           },
-        ),
-        const ListTile(dense: true, title: Text('No-login public sources (Deep Search)'),
-            subtitle: Text('Used when logged out, with the archives: Reddit JSON → Reddit RSS → Redlib. Skipped for 20 minutes when Reddit blocks them. Merged by post id.')),
-        ValueListenableBuilder(
+        )),
+        const SettingsRow('no-login public sources reddit rss redlib', ListTile(dense: true, title: Text('No-login public sources (Deep Search)'),
+            subtitle: Text('Used when logged out, with the archives: Reddit JSON → Reddit RSS → Redlib. Skipped for 20 minutes when Reddit blocks them. Merged by post id.'))),
+        SettingsRow('reddit rss feed public sources', ValueListenableBuilder(
           valueListenable: RedlibConfig.rssEnabled,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Reddit RSS feed'),
@@ -563,8 +593,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) { RedlibConfig.rssEnabled.value = v; RedlibConfig.save(); },
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('redlib instances public sources', ValueListenableBuilder(
           valueListenable: RedlibConfig.enabled,
           builder: (_, on, _) => SwitchListTile(
             title: const Text('Redlib instances'),
@@ -572,8 +602,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: on,
             onChanged: (v) { RedlibConfig.enabled.value = v; RedlibConfig.save(); },
           ),
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('preferred redlib instance custom url server securdp', ValueListenableBuilder(
           valueListenable: RedlibConfig.preferred,
           builder: (_, cur, _) => ListTile(
             leading: const Icon(Icons.dns_outlined),
@@ -603,23 +633,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               }
             },
           ),
-        ),
-        const OwnRedlibTiles(),
-        const _Head('Troubleshooting', Icons.build_outlined),
-        ListTile(
+        )),
+        const SettingsRow('my own redlib securdp key fast catch-up keep fresh favourites rotation all pages use only my redlib pictures videos media through', OwnRedlibTiles()),
+        const SettingsHead('Troubleshooting', Icons.build_outlined),
+        SettingsRow('server status check archives reddit redlib connection vpn', ListTile(
           key: const Key('server-status'),
           leading: const Icon(Icons.dns_outlined),
           title: const Text('Server status'),
           subtitle: const Text('Checks each archive, Reddit and Redlib server once, and shows your connection and VPN.'),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ServerStatusScreen())),
-        ),
-        ListTile(
+        )),
+        SettingsRow('crash log errors bugs', ListTile(
           leading: const Icon(Icons.bug_report_outlined),
           title: const Text('Crash log'),
           subtitle: const Text('Errors saved on this phone. View or copy to share.'),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CrashLogScreen())),
-        ),
-        ListTile(
+        )),
+        SettingsRow('safe mode reset search state', ListTile(
           leading: const Icon(Icons.healing_outlined),
           title: const Text('Safe mode: reset search state'),
           subtitle: const Text('Clears saved searches, filters and dates if something keeps breaking. Posts, history and settings stay.'),
@@ -627,8 +657,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             await resetSearchState();
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Search state reset')));
           },
-        ),
-        ValueListenableBuilder(
+        )),
+        SettingsRow('clear viewed users', ValueListenableBuilder(
           valueListenable: Viewed.names,
           builder: (_, v, _) => ListTile(
             leading: const Icon(Icons.visibility_off_outlined),
@@ -639,15 +669,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Viewed users cleared')));
             },
           ),
-        ),
-        ListTile(
+        )),
+        SettingsRow('clear cached posts cache storage', ListTile(
           leading: const Icon(Icons.delete_outline),
           title: const Text('Clear cached posts'),
           onTap: () async {
             await Db.clearAll();
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cache cleared')));
           },
-        ),
+        )),
+        ]),
         const Divider(),
         const ListTile(
           leading: Icon(Icons.info_outline),
@@ -659,11 +690,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
+/// A Settings row with the words a search finds it by. Its title is among them; [secret] rows (the hide gestures, the
+/// panic profile) only turn up when the search holds one of the '|'-separated phrases in full.
+class SettingsRow extends StatelessWidget {
+  final String words;
+  final String secret;
+  final Widget child;
+  const SettingsRow(this.words, this.child, {this.secret = ''});
+  bool matches(String q) {
+    final t = q.toLowerCase().trim();
+    if (t.isEmpty) return true;
+    if (secret.isNotEmpty && secret.split('|').any(t.contains)) return true;
+    if (words.isEmpty) return false;
+    return t.split(RegExp(r'\s+')).every(words.contains);
+  }
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// The Settings rows a search for [q] keeps: matching rows, each section title that still has one under it, and
+/// a "No settings match" line when nothing does. An empty search keeps everything.
+List<Widget> settingsMatching(String q, List<Widget> rows) {
+  if (q.trim().isEmpty) return rows;
+  final out = <Widget>[];
+  Widget? head;
+  for (final r in rows) {
+    if (r is SettingsHead) {
+      head = r;
+    } else if (r is SettingsRow && r.matches(q)) {
+      if (head != null) out.add(head);
+      head = null;
+      out.add(r);
+    }
+  }
+  if (out.isEmpty) {
+    out.add(const ListTile(key: Key('settings-no-match'), title: Text('No settings match')));
+  }
+  return out;
+}
+
 /// A section title in Settings.
-class _Head extends StatelessWidget {
+class SettingsHead extends StatelessWidget {
   final String title;
   final IconData icon;
-  const _Head(this.title, this.icon);
+  const SettingsHead(this.title, this.icon);
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme.primary;
