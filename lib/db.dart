@@ -497,6 +497,25 @@ class Db {
   /// Save a measured media size into every saved copy of post [id] that has none.
   static Future<void> setPostSize(String id, int w, int h) => setPostSizes({id: (w, h)});
 
+  /// A gallery's pictures, read later (the listing that saved [id] only had the first): written into every
+  /// saved copy of the post. Copies that already list their pictures are left alone.
+  static Future<void> setPostGallery(String id, Map<String, dynamic> galleryData, Map<String, dynamic> mediaMetadata) async {
+    final d = await db;
+    await d.transaction((t) async {
+      final rows = await t.rawQuery('SELECT source, json FROM posts WHERE id=?', [id]);
+      for (final r in rows) {
+        try {
+          final m = jsonDecode(r['json'] as String) as Map<String, dynamic>;
+          if (m['media_metadata'] is Map) continue;
+          m['is_gallery'] = true;
+          m['gallery_data'] = galleryData;
+          m['media_metadata'] = mediaMetadata;
+          await t.update('posts', {'json': jsonEncode(m)}, where: 'source=? AND id=?', whereArgs: [r['source'], id]);
+        } catch (_) {}
+      }
+    });
+  }
+
   /// Measured picture sizes, by post id, saved into every copy of each post in one transaction.
   static Future<void> setPostSizes(Map<String, (int, int)> sizes) async {
     if (sizes.isEmpty) return;

@@ -24,6 +24,7 @@ import 'sub_users.dart';
 import 'viewer_back.dart';
 import 'removed_media.dart';
 import 'nav.dart';
+import 'gallery_fill.dart';
 
 const viewerUserAgent = 'android:io.github.cscott0108.hobees:v$appVersion (gallery app)';
 
@@ -52,6 +53,8 @@ class Viewer extends StatefulWidget {
 }
 
 class _ViewerState extends State<Viewer> {
+  /// The pages; a gallery that came with only its first picture gets the rest once they're read.
+  late List<Entry> entries = widget.entries;
   late final PageController pc = PageController(initialPage: widget.start);
   late int cur = widget.start;
   bool chrome = true;
@@ -69,11 +72,33 @@ class _ViewerState extends State<Viewer> {
     WidgetsBinding.instance.addPostFrameCallback((_) => releaseViewerImages());
     ViewerBack.unregister(this);
     viewerZoomed.removeListener(_zoomChanged);
+    GalleryFill.filled.removeListener(_galleryFilled);
     videoControlsShown.removeListener(_videoUi);
     ScreenAwake.viewerClosed();
     viewerChromeInset.value = 0;
     viewerZoomed.value = false;
     super.dispose();
+  }
+
+  /// A gallery's pictures came in: its one page becomes one per picture, and this stays on the same post.
+  void _galleryFilled() {
+    final q = GalleryFill.filled.value;
+    if (q == null || !mounted || widget.local) return;
+    final first = entries.indexWhere((e) => e.post.id == q.id);
+    if (first < 0) return;
+    var end = first;
+    while (end < entries.length && entries[end].post.id == q.id) {
+      end++;
+    }
+    final added = q.media.length - (end - first);
+    if (added <= 0) return;
+    setState(() {
+      entries = [...entries.sublist(0, first), for (var i = 0; i < q.media.length; i++) Entry(q, q.media[i], i), ...entries.sublist(end)];
+      if (cur >= end) {
+        cur += added;
+        pc.jumpToPage(cur);
+      }
+    });
   }
 
   void _zoomChanged() {
@@ -85,7 +110,7 @@ class _ViewerState extends State<Viewer> {
     if (mounted) setState(() {});
   }
 
-  bool _isVideo(int i) => widget.entries[i].item.type == MediaType.video && !widget.entries[i].item.external;
+  bool _isVideo(int i) => entries[i].item.type == MediaType.video && !entries[i].item.external;
 
   /// Videos take every tap (to show their controls), so the panels follow the controls instead.
   void _videoUi() {
@@ -98,21 +123,23 @@ class _ViewerState extends State<Viewer> {
     super.initState();
     viewerZoomed.value = false;
     viewerZoomed.addListener(_zoomChanged);
+    GalleryFill.filled.addListener(_galleryFilled);
+    if (!widget.local) GalleryFill.want(entries[widget.start].post, now: true);
     videoControlsShown.value = true;
     videoControlsShown.addListener(_videoUi);
     ScreenAwake.viewerOpened();
     PerfLog.soon('viewer');
     if (!widget.local) {
-      markRead(widget.entries[widget.start].post.id);
-      Interest.opened(widget.entries[widget.start].post);
+      markRead(entries[widget.start].post.id);
+      Interest.opened(entries[widget.start].post);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _prefetch(widget.start));
     // Opening a user or subreddit from here: back comes back to this picture.
-    if (!widget.local) ViewerBack.register(this, () => (entries: widget.entries, index: cur));
+    if (!widget.local) ViewerBack.register(this, () => (entries: entries, index: cur));
   }
 
   Future<void> _download({bool all = false}) async {
-    final e = widget.entries[cur];
+    final e = entries[cur];
     var items = all ? e.post.media : [e.item];
     final m = ScaffoldMessenger.of(context);
     // Anything that looks like an earlier download is shown side by side first.
@@ -212,8 +239,8 @@ class _ViewerState extends State<Viewer> {
     if (!mounted || !prefetchAhead.value) return;
     final maxPx = viewerMaxPx(context);
     final deep = isDeep(currentSource.value);
-    for (final k in prefetchTargets(widget.entries, from)) {
-      final e = widget.entries[k];
+    for (final k in prefetchTargets(entries, from)) {
+      final e = entries[k];
       final url = deep ? MediaCheck.resolve(e.post, e.item) : Future<String?>.value(e.item.full);
       url.then((u) {
         if (mounted && u != null && u.startsWith('http')) precacheImage(viewerProvider(u, maxPx), context, onError: (_, _) {});
@@ -223,7 +250,7 @@ class _ViewerState extends State<Viewer> {
 
   @override
   Widget build(BuildContext context) {
-    final e = widget.entries[cur];
+    final e = entries[cur];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _reportPanel();
     });
@@ -301,12 +328,13 @@ class _ViewerState extends State<Viewer> {
            child: PageView.builder(
             controller: pc,
             physics: viewerZoomed.value && e.item.type == MediaType.video ? const NeverScrollableScrollPhysics() : null,
-            itemCount: widget.entries.length,
+            itemCount: entries.length,
             onPageChanged: (i) {
               viewerZoomed.value = false;
               if (!widget.local) {
-                markRead(widget.entries[i].post.id);
-                if (widget.entries[i].post.id != widget.entries[cur].post.id) Interest.opened(widget.entries[i].post);
+                GalleryFill.want(entries[i].post, now: true);
+                markRead(entries[i].post.id);
+                if (entries[i].post.id != entries[cur].post.id) Interest.opened(entries[i].post);
               }
               setState(() {
                 cur = i;
@@ -317,16 +345,16 @@ class _ViewerState extends State<Viewer> {
               _prefetch(i);
             },
             itemBuilder: (_, i) {
-              final it = widget.entries[i].item;
-              final gid = widget.local || widget.entries[i].index != 0 ? null : widget.entries[i].post.id;
+              final it = entries[i].item;
+              final gid = widget.local || entries[i].index != 0 ? null : entries[i].post.id;
               if (it.external) return ExternalVideoPage(item: it);
               if (it.type == MediaType.video) {
-                final post = widget.entries[i].post;
+                final post = entries[i].post;
                 return VideoPage(item: it, active: i == cur, onRemoved: widget.local ? null : (code) => RemovedMedia.dead(post, code));
               }
               if (isDeep(currentSource.value) && !isLocalPath(it.url)) {
                 return FutureBuilder<String?>(
-                  future: MediaCheck.resolve(widget.entries[i].post, it),
+                  future: MediaCheck.resolve(entries[i].post, it),
                   builder: (_, s) => s.connectionState != ConnectionState.done
                       ? _photo(it.full, it, goneId: gid)
                       : s.hasError // the Wayback Machine is down: not known to be gone
