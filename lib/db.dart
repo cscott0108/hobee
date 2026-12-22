@@ -472,8 +472,12 @@ class Db {
   static Future<void> savePosts(String source, List<Post> posts) async {
     final d = await db;
     // A copy without a media size (Redlib gives none for i.redd.it pictures) keeps the size of the copy it
-    // replaces (the archive's), so its tile keeps its shape.
-    final unsized = {for (final x in posts) if (x.media.length == 1 && x.media.first.aspect == null) x.id: x};
+    // replaces (the archive's), so its tile keeps its shape. Likewise a gallery listed with only its first
+    // picture keeps the picture list the copy it replaces has.
+    final unsized = {
+      for (final x in posts)
+        if ((x.media.length == 1 && x.media.first.aspect == null) || (x.raw['is_gallery'] == true && x.raw['media_metadata'] is! Map)) x.id: x
+    };
     final ids = unsized.keys.toList();
     for (var i = 0; i < ids.length; i += 500) {
       final part = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
@@ -481,8 +485,15 @@ class Db {
           'SELECT id, json FROM posts WHERE source=? AND id IN (${List.filled(part.length, '?').join(',')})', [source, ...part]);
       for (final r in rows) {
         try {
-          final (w, h) = mediaSize(jsonDecode(r['json'] as String) as Map);
-          if (w != null && h != null) setMediaSize(unsized[r['id']]!.raw, w, h);
+          final old = jsonDecode(r['json'] as String) as Map;
+          final raw = unsized[r['id']]!.raw;
+          if (raw['is_gallery'] == true && raw['media_metadata'] is! Map && old['media_metadata'] is Map) {
+            raw['gallery_data'] = old['gallery_data'];
+            raw['media_metadata'] = old['media_metadata'];
+            continue;
+          }
+          final (w, h) = mediaSize(old);
+          if (w != null && h != null) setMediaSize(raw, w, h);
         } catch (_) {}
       }
     }

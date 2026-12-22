@@ -560,27 +560,26 @@ class Archive {
         rows = [for (final c in (j['data']['children'] as List)) if (c['kind'] == 't3') Map<String, dynamic>.from(c['data'])];
         next = j['data']['after'] as String?;
       } catch (_) {}
-    } else if (LiveGate.until case final until?) {
-      // Refused a moment ago: the archives carry the page. Reported as finished, as a refusal always was, so
-      // "Load all" ends when the archives do.
-      return (<String>{}, [
-        ProviderStatus(null, name: liveLabel, error: liveBlocked, detail: 'Skipped: Reddit refused a moment ago. Asked again after ${shortTime(until)}.')
-      ], true, const <Map<String, dynamic>>[]);
     } else {
+      // Reddit refused a moment ago: its own listing and feed wait, but Redlib (a different way in, often your own
+      // server) is still asked.
+      final gated = LiveGate.until;
       // 1) Reddit public JSON
-      try {
-        final j = await _publicListing(name, pageAfter);
-        rows = [for (final c in (j['data']['children'] as List)) if (c['kind'] == 't3') Map<String, dynamic>.from(c['data'])];
-        next = j['data']['after'] as String?;
-        srcTag = 'redditPublic';
-        statuses.add(ProviderStatus(null, name: 'Reddit JSON', count: rows.length));
-      } on _Unavailable catch (e) {
-        statuses.add(ProviderStatus(null, name: 'Reddit JSON', error: e.why, detail: e.detail));
-      } catch (e) {
-        statuses.add(ProviderStatus(null, name: 'Reddit JSON', error: 'error', detail: '$e'));
+      if (gated == null) {
+        try {
+          final j = await _publicListing(name, pageAfter);
+          rows = [for (final c in (j['data']['children'] as List)) if (c['kind'] == 't3') Map<String, dynamic>.from(c['data'])];
+          next = j['data']['after'] as String?;
+          srcTag = 'redditPublic';
+          statuses.add(ProviderStatus(null, name: 'Reddit JSON', count: rows.length));
+        } on _Unavailable catch (e) {
+          statuses.add(ProviderStatus(null, name: 'Reddit JSON', error: e.why, detail: e.detail));
+        } catch (e) {
+          statuses.add(ProviderStatus(null, name: 'Reddit JSON', error: 'error', detail: '$e'));
+        }
       }
       // 2) Reddit RSS
-      if (rows == null && RedlibConfig.rssEnabled.value) {
+      if (gated == null && rows == null && RedlibConfig.rssEnabled.value) {
         try {
           await _pace('www.reddit.com');
           final pg = await RedditRss.page(name, pageAfter, _ua);
@@ -610,6 +609,14 @@ class Archive {
       }
     }
     if (rows == null) {
+      if (LiveGate.until case final until? when !logged && !statuses.any((s) => s.label == 'Reddit JSON')) {
+        // Skipped Reddit, and Redlib didn't answer either: the archives carry the page. Reported as finished, as a
+        // refusal always was, so "Load all" ends when the archives do.
+        return (<String>{}, [
+          ProviderStatus(null, name: liveLabel, error: liveBlocked, detail: 'Skipped: Reddit refused a moment ago. Asked again after ${shortTime(until)}.'),
+          ...statuses,
+        ], true, const <Map<String, dynamic>>[]);
+      }
       if (statuses.any((s) => s.label == 'Reddit JSON' && LiveGate.isRefusal(s.error ?? ''))) {
         LiveGate.block();
         final why = statuses.map((s) => '${s.label}: ${s.error}\n${s.detail ?? ''}').join('\n\n');

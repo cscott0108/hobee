@@ -781,7 +781,8 @@ class Following {
         final posts = <Post>[];
         var oldest = (0x7fffffff, '');
         for (final d in pg.rows) {
-          final p = Post.fromJson(slimPost(d));
+          // Read from Reddit's listing (through Redlib) just now: it's up, so it shows as Live, not Archive.
+          final p = Post.fromJson({...slimPost(d), '_hobee_live': true, '_hobee_src': 'redlib'});
           if (p == null) continue;
           posts.add(p);
           if (p.created < oldest.$1) oldest = (p.created, 't3_${p.id}');
