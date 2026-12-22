@@ -576,24 +576,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
         )),
-        SettingsRow('test archives ping pullpush arctic shift', ListTile(
-          leading: const Icon(Icons.network_check),
-          title: const Text('Test archives'),
-          subtitle: const Text('Ping PullPush and Arctic Shift and show the HTTP result'),
-          onTap: () async {
-            final result = Archive.test(); // started once, so the dialog redrawing can't start it again
-            showDialog(context: context, builder: (ctx) => AlertDialog(
-              title: const Text('Archive test'),
-              content: FutureBuilder<List<String>>(
-                future: result,
-                builder: (_, f) => f.hasData
-                    ? SingleChildScrollView(child: SelectableText(f.data!.join('\n\n'), style: const TextStyle(fontSize: 12, fontFamily: 'monospace')))
-                    : const SizedBox(height: 64, child: Center(child: CircularProgressIndicator())),
-              ),
-              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
-            ));
-          },
-        )),
         const SettingsRow('no-login public sources reddit rss redlib', ListTile(dense: true, title: Text('No-login public sources (Deep Search)'),
             subtitle: Text('Used when logged out, with the archives: Reddit JSON → Reddit RSS → Redlib. Skipped for 20 minutes when Reddit blocks them. Merged by post id.'))),
         SettingsRow('reddit rss feed public sources', ValueListenableBuilder(
@@ -647,11 +629,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         )),
         const SettingsRow('my own redlib securdp key fast catch-up catch up once full check every page keep fresh favourites rotation all pages use only my redlib pictures videos media through', OwnRedlibTiles()),
         const SettingsHead('Troubleshooting', Icons.build_outlined),
-        SettingsRow('server status check archives reddit redlib connection vpn', ListTile(
+        SettingsRow('server status check test archives ping pullpush arctic shift reddit redlib connection vpn', ListTile(
           key: const Key('server-status'),
           leading: const Icon(Icons.dns_outlined),
           title: const Text('Server status'),
-          subtitle: const Text('Checks each archive, Reddit and Redlib server once, and shows your connection and VPN.'),
+          subtitle: const Text('Checks Arctic Shift, PullPush, Reddit and each Redlib server once, and shows your connection and VPN. Tap a server for its full reply.'),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ServerStatusScreen())),
         )),
         SettingsRow('crash log errors bugs', ListTile(
