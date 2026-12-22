@@ -37,6 +37,25 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
 - **Status bar** while a page loads: what it's checking, how many newer and older posts it found, and how old the newest post is.
 - **"N new posts" pill** that counts only posts newer than what you've seen.
 - **Follow button** on subreddit and user pages, duplicate cleanup across lists, and Back that returns to the list you came from.
+- **"Archive is behind" notice**: when Arctic Shift has had no new posts for hours (measured on busy public subreddits), the feed says so, and Redlib fills the gap (below).
+
+### When the archive falls behind: Redlib
+**Why:** Arctic Shift sometimes trails Reddit by days, or is down altogether, and Reddit refuses most logged-out requests. Without another source the Following feed and subreddit pages would simply stop getting new posts.
+
+**How:** Hobees reads the newest posts through a [Redlib](https://github.com/redlib-org/redlib) front-end and merges them with the archive by post id. Posts read this way are labelled **Live**.
+- **Public instances**: used for the top 30 pages of a list, slowly (one page every few seconds, at most every 30 minutes), trying the instance that last answered first.
+- **Your own Redlib** (Settings → Preferred Redlib instance): run Redlib on a computer at home and reach it from the phone over a secure app link (for example SecuRDP), at `http://127.0.0.1:PORT`. Plain http is only allowed to `127.0.0.1`/`localhost`, so nothing leaves the phone unencrypted. Options:
+  - **Use only my Redlib**: no fallback to public instances; the status bar says "Secure path not connected" when the link is down.
+  - **Keep fresh**: Favourites, Rotation (default: about 40 more pages a pass, in turns through the whole list) or All pages.
+  - **Catch up once**: the next pass checks every page right away, without the 30-minute wait.
+  - **Fast catch-up** (off by default): 3 s between pages instead of 10 s while catching up. It warns that it's harder on your server and home IP, and turns itself off at the first "too many requests".
+  - **Pictures and videos through my Redlib** (off by default, explains the trade-offs).
+- The pass reads back until it meets the archive's posts, carries on where the last pass stopped, and shows how long it has left ("12 of 70 · ~5 min left").
+- **Background refresh** runs the Redlib pass too, but steps aside while the app's own pass is running so your server isn't asked twice.
+- If the Arctic Shift switch is off, Following skips the archive round and your Redlib takes over.
+- **User and subreddit pages** still get their newest posts through Redlib when Reddit is refusing live reads or the archive fails, and a subreddit refresh counts them ("+N newer").
+- **Galleries**: Redlib's listings carry only a gallery's first picture, so Hobees reads that post's own page once, when it comes on screen, and saves all its pictures into every copy of the post. Following, subreddit and user pages then show the whole gallery as one framed block.
+- **Picture shapes**: Redlib gives no size for many pictures, so Hobees keeps the archive's size or measures the picture once it loads, so tiles keep their real shape instead of turning square.
 
 ### Private gallery
 - **Hobees gallery** (default save location): downloads go to app-private storage, hidden from the phone's gallery and other apps.
@@ -56,6 +75,14 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
 - **Video duplicates**: matched by file ID, duration and optional multi-frame hashing.
 - Pinch to zoom videos, multi-picture posts shown as one framed block, how long ago each post went up.
 - **Search tab works without logging in**, and Reddit links can be shared to Hobees or pasted into Open link.
+- **Search in Following and on pages** ranks title matches first and also matches usernames, so searching a name finds that user's posts.
+- **"Collapse duplicates"** works on user and subreddit pages and in Following.
+
+### Settings and troubleshooting
+- **Settings search**: a field pinned at the top filters settings by name and a few extra words (e.g. "brightness" finds Keep screen on).
+- **Server status** (Settings, or from the archive notice): checks each archive, Reddit and your Redlib once, and shows the connection and VPN.
+- **Test archives** asks PullPush and Arctic Shift at the same time, outside the app's request queue so a busy queue can't hold it, stops each after 30 seconds, and shows how far behind Arctic Shift's newest post is.
+- **Speed**: saving measured picture sizes is batched and indexed, so it no longer holds up search, lists, downloads and page loads after a big catch-up.
 
 ### Updates
 - Every merge to `main` builds a numbered release on GitHub. **Settings → Updates** checks for a newer build and installs it.
@@ -91,17 +118,19 @@ CI (`.github/workflows/build.yml`) runs analyze, test and the APK build on pull 
 | Source | Needs key? | Used for |
 |---|---|---|
 | Arctic Shift | No | Following feed, full history |
-| Reddit RSS, Redlib | No | Latest posts when logged out |
+| Reddit RSS, Redlib (public or your own) | No | Latest posts when logged out or when the archive is behind; full galleries |
 | Reddit OAuth API | Your own client ID | Home feed when logged in |
 | PullPush | Optional (paid) | Extra archive, off by default |
 | Wayback Machine | No | Removed pictures |
 
-Requests are paced and back off when a source is busy. The archive usually trails Reddit by a few hours, so the newest posts can take a while to appear.
+Requests are paced and back off when a source is busy. After 5 server errors in a row (e.g. Arctic Shift's HTTP 530 during an outage) a round stops instead of asking every page, and the pages it missed are asked first next time. The archive usually trails Reddit by a few hours, but at times by several days; Redlib covers that gap.
 
 ## Known issues
 
 - Background refresh skips runs while the phone is on untrusted Wi-Fi.
-- Posts from Arctic Shift can be a few hours behind Reddit.
+- Posts from Arctic Shift can be hours or days behind Reddit; without Redlib the newest posts wait until it catches up.
+- PullPush is often slow or unreachable; Test archives shows "no answer in 30 s" when it is.
+- Public Redlib instances come and go, and some block automated requests; your own Redlib is the dependable option.
 - Pictures deleted by their poster are often gone for good unless the Wayback Machine saved them.
 
 ## Credits
