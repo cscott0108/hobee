@@ -59,7 +59,9 @@ void main() {
     const src = 'sr:s';
     final posts = [for (final (id, t) in [('b', 400), ('c', 300)]) Post.fromJson(row(id, t))!];
     await Db.savePosts(src, posts);
-    await Archive.markSubLive(src, 's', posts);
+    expect(await Archive.markSubLive(src, 's', posts), 2, reason: 'counted, for "+N newer"');
+    // The archive failed (nothing from it): every listed post is new.
+    expect(await Archive.markSubLive('sr:s2', 's', const []), 3);
     final got = {for (final p in await Db.load(src)) p.id: statusOf(p)};
     expect(got['n1'], PostStatus.live);
     expect(got['n2'], PostStatus.live);
