@@ -581,10 +581,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: const Text('Test archives'),
           subtitle: const Text('Ping PullPush and Arctic Shift and show the HTTP result'),
           onTap: () async {
+            final result = Archive.test(); // started once, so the dialog redrawing can't start it again
             showDialog(context: context, builder: (ctx) => AlertDialog(
               title: const Text('Archive test'),
               content: FutureBuilder<List<String>>(
-                future: Archive.test(),
+                future: result,
                 builder: (_, f) => f.hasData
                     ? SingleChildScrollView(child: SelectableText(f.data!.join('\n\n'), style: const TextStyle(fontSize: 12, fontFamily: 'monospace')))
                     : const SizedBox(height: 64, child: Center(child: CircularProgressIndicator())),
