@@ -432,14 +432,49 @@ class Redlib {
   @visibleForTesting
   static void resetGood() => _good = null;
 
-  static Future<PublicPage> _listing(String path, String name, String? after, String ua) async {
+  static Future<PublicPage> _listing(String path, String name, String? after, String ua) =>
+      _eachInstance(path, {'sort': 'new', 'after': ?after}, ua, (base, u, body) {
+        if (!body.contains('class="post') && !body.contains('id="posts"')) {
+          throw PublicFail('no listing (challenge/blocked page)', 'from $u\n${_snip(body)}');
+        }
+        final p = parse(base, body, name);
+        // An empty first page usually means a broken parse or an instance hiding the user: try the next one.
+        if (p.rows.isEmpty && after == null) {
+          throw PublicFail('empty page', 'from $u');
+        }
+        return p;
+      });
+
+  /// The pictures of a gallery post, read from its page ([perm]: '/r/sub/comments/id/…'): the listing only
+  /// carries the first. Empty when the page has no gallery.
+  static Future<List<String>> galleryOf(String perm, String ua) =>
+      _eachInstance(perm, const {}, ua, (base, u, body) {
+        if (!body.contains('class="post')) throw PublicFail('no post (challenge/blocked page)', 'from $u\n${_snip(body)}');
+        return galleryPictures(base, body);
+      });
+
+  /// The pictures in a post page's `<div class="gallery">`, in order.
+  @visibleForTesting
+  static List<String> galleryPictures(String base, String html) {
+    final g = RegExp(r'<div class="gallery">([\s\S]*?)</div>').firstMatch(html)?.group(1);
+    if (g == null) return const [];
+    final via = RedlibConfig.mediaThrough && RedlibConfig.isOwnUrl(Uri.parse(base));
+    return {
+      for (final m in RegExp(r'<figure>\s*<a href="([^"]+)"').allMatches(g)) _abs(base, m.group(1)!, via: via),
+    }.toList();
+  }
+
+  /// Asks each instance in turn (the last good one first) for [path]; [read] turns a reply into the result or
+  /// throws [PublicFail] to try the next.
+  static Future<T> _eachInstance<T>(String path, Map<String, String> query, String ua, T Function(String base, Uri u, String body) read) async {
     final fails = <String>[];
     final sw = Stopwatch()..start();
     final good = _good;
     final order = [?good, ...RedlibConfig.order.where((b) => b != good)];
     for (final base in order) {
       if (sw.elapsed > budget) break;
-      final u = Uri.parse('$base$path').replace(queryParameters: {'sort': 'new', 'after': ?after});
+      final u0 = Uri.parse('$base$path');
+      final u = query.isEmpty ? u0 : u0.replace(queryParameters: query);
       final mine = RedlibConfig.isOwnUrl(u);
       try {
         final http.Response r;
@@ -459,16 +494,9 @@ class Redlib {
         if (Redlib.isChallenge(body)) {
           throw PublicFail('bot check page', 'from $u\n${_snip(body)}');
         }
-        if (!body.contains('class="post') && !body.contains('id="posts"')) {
-          throw PublicFail('no listing (challenge/blocked page)', 'from $u\n${_snip(body)}');
-        }
-        final p = parse(base, body, name);
-        // An empty first page usually means a broken parse or an instance hiding the user: try the next one.
-        if (p.rows.isEmpty && after == null) {
-          throw PublicFail('empty page', 'from $u');
-        }
+        final out = read(base, u, body);
         _good = base;
-        return p;
+        return out;
       } on PublicFail catch (e) {
         // Only your own instance: say what went wrong with it (not connected, key refused, …), not "all failed".
         if (RedlibConfig.onlyThis) throw PublicFail(e.why, '${Uri.parse(base).host}: ${e.detail}');

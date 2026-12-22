@@ -21,6 +21,7 @@ import 'dedupe.dart';
 import 'crash_log.dart';
 import 'load_all.dart';
 import 'masonry.dart';
+import 'gallery_fill.dart';
 import 'media_sizes.dart';
 import 'filters.dart';
 import 'sub_search.dart';
@@ -264,6 +265,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     videoFrameHashing.addListener(_rebuildSoon);
     originalShapeGrid.addListener(_shapeChanged);
     MediaSizes.version.addListener(_shapeChanged);
+    GalleryFill.filled.addListener(_galleryFilled);
     Following.version.addListener(_followingSaved);
     followingKind.addListener(_rebuildSoon);
     MediaCheck.gone.addListener(_goneChanged);
@@ -298,6 +300,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     videoFrameHashing.removeListener(_rebuildSoon);
     originalShapeGrid.removeListener(_shapeChanged);
     MediaSizes.version.removeListener(_shapeChanged);
+    GalleryFill.filled.removeListener(_galleryFilled);
     Following.version.removeListener(_followingSaved);
     followingKind.removeListener(_rebuildSoon);
     _folT?.cancel();
@@ -586,6 +589,17 @@ class _GalleryScreenState extends State<GalleryScreen> {
     } else {
       sc.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
     }
+  }
+
+  /// A gallery shown with only its first picture now has all of them: shown in its place.
+  void _galleryFilled() {
+    final q = GalleryFill.filled.value;
+    if (q == null || !mounted) return;
+    final i = _all.indexWhere((p) => p.id == q.id);
+    if (i < 0) return;
+    _all = [..._all]..[i] = q;
+    _anchor = true;
+    _rebuildSoon();
   }
 
   void _shapeChanged() {
@@ -1014,6 +1028,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                     final e = entries[i];
                     if (dupesOn && !textish) Dedupe.wantFrames(e.post); // no-op unless 'Compare video frames' is on
                     if (!_square) MediaSizes.want(e.post, e.item); // a picture that came without its size
+                    GalleryFill.want(e.post); // a gallery that came with only its first picture
                     final dup = copies[e.post.id];
                     return GestureDetector(
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Viewer(entries: entries, start: i))),
