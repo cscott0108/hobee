@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hobee/archive.dart' show ArchiveConfig;
 import 'package:http/http.dart' as http;
 import 'package:hobee/net_guard.dart';
 import 'package:hobee/public_sources.dart' show RedlibConfig;
@@ -77,6 +78,37 @@ void main() {
     addTearDown(() => ServerStatus.get = (u, h) => http.get(u, headers: h));
     await ServerStatus.run((i, c) {}, go: () => asked.length < 2);
     expect(asked.length, 2);
+  });
+
+  test('PullPush gets your key; a tap shows each server\'s full reply without the query', () async {
+    ArchiveConfig.pullpushKey.value = 'sample-key';
+    addTearDown(() => ArchiveConfig.pullpushKey.value = '');
+    ServerStatus.get = (u, h) async {
+      asked.add(u);
+      headers.add(h);
+      if (u.host == 'api.pullpush.io') return http.Response('{"error":"Invalid API key"}', 401);
+      if (u.host == 'www.reddit.com') throw TimeoutException('slow');
+      return http.Response('{"data":[]}', 200);
+    };
+    addTearDown(() => ServerStatus.get = (u, h) => http.get(u, headers: h));
+    final got = <int, ServerCheck>{};
+    await ServerStatus.run((i, c) => got[i] = c);
+    final names = ServerStatus.names;
+    ServerCheck by(String n) => got[names.indexOf(n)]!;
+
+    final pp = headers[asked.indexWhere((u) => u.host == 'api.pullpush.io')];
+    expect(pp['X-API-Key'], 'sample-key');
+    expect(pp['Authorization'], 'Bearer sample-key');
+    final arc = headers[asked.indexWhere((u) => u.host == 'arctic-shift.photon-reddit.com')];
+    expect(arc.containsKey('X-API-Key'), isFalse, reason: 'the key only goes to PullPush');
+
+    final raw = by('PullPush').raw!;
+    expect(raw, startsWith('HTTP 401 from https://api.pullpush.io/reddit/search/submission/'));
+    expect(raw, contains('Invalid API key'));
+    expect(raw, isNot(contains('?')), reason: 'no query in the reply text');
+    expect(by('Arctic Shift').raw, contains('{"data":[]}'));
+    expect(by('Reddit JSON').detail, 'No answer in 10 s');
+    expect(by('Reddit JSON').raw, startsWith('No answer in 10 s\nfrom https://www.reddit.com/r/pics/new.json'));
   });
 
   test('connection line names the network and a VPN', () {

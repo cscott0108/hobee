@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'archive.dart' show hobeesUserAgent;
+import 'archive.dart' show ArchiveConfig, hobeesUserAgent;
 import 'archive_lag.dart';
 import 'net_guard.dart';
 import 'public_sources.dart' show Redlib, RedlibConfig;
@@ -14,7 +14,11 @@ class ServerCheck {
   final String name, detail;
   final ServerState state;
   final int ms;
-  const ServerCheck(this.name, this.state, this.detail, {this.ms = 0});
+
+  /// The server's own reply (HTTP code, address and the start of the body) or the error, shown on tap.
+  final String? raw;
+  const ServerCheck(this.name, this.state, this.detail, {this.ms = 0, this.raw});
+  ServerCheck withRaw(String? r) => ServerCheck(name, state, detail, ms: ms, raw: r);
 }
 
 /// A one-off look at every server Hobees reads from: one small request each, [gap] apart, for a busy public
@@ -37,7 +41,8 @@ class ServerStatus {
 
   static List<(String, Future<ServerCheck> Function(String))> _probes() => [
         ('Arctic Shift', (n) => _archive(n, Uri.https('arctic-shift.photon-reddit.com', '/api/posts/search', {'subreddit': probeSub, 'limit': '1', 'sort': 'desc'}))),
-        ('PullPush', (n) => _archive(n, Uri.https('api.pullpush.io', '/reddit/search/submission/', {'subreddit': probeSub, 'size': '1', 'sort': 'desc', 'sort_type': 'created_utc'}))),
+        ('PullPush', (n) => _archive(n, Uri.https('api.pullpush.io', '/reddit/search/submission/', {'subreddit': probeSub, 'size': '1', 'sort': 'desc', 'sort_type': 'created_utc'}),
+            extra: _pullpushKey())),
         ('Reddit JSON', (n) => _reddit(n, Uri.https('www.reddit.com', '/r/$probeSub/new.json', {'limit': '1'}), 'application/json')),
         ('Reddit RSS', (n) => _reddit(n, Uri.https('www.reddit.com', '/r/$probeSub/new/.rss', {'limit': '1'}), 'application/atom+xml')),
         for (final b in RedlibConfig.order)
@@ -45,6 +50,15 @@ class ServerStatus {
               ? ('Your Redlib (SecuRDP) · ${Uri.parse(b).authority}', (n) => _own(n, b))
               : ('Redlib · ${Uri.parse(b).host}', (n) => _redlib(n, b)),
       ];
+
+  /// Your PullPush key, sent the same way the archive requests send it.
+  static Map<String, String> _pullpushKey() {
+    final k = ArchiveConfig.pullpushKey.value;
+    return k.isEmpty ? const {} : {'Authorization': 'Bearer $k', 'X-API-Key': k};
+  }
+
+  /// The last reply [_timed] got; checks run one at a time, so it belongs to the check that just ran.
+  static String? _lastRaw;
 
   /// The servers, in the order they are checked.
   static List<String> get names => [for (final p in _probes()) p.$1];
@@ -57,22 +71,35 @@ class ServerStatus {
       if (i > 0) await Future<void>.delayed(gap);
       final (name, check) = probes[i];
       ServerCheck c;
+      _lastRaw = null;
       try {
-        c = await check(name);
+        c = (await check(name)).withRaw(_lastRaw);
       } on TimeoutException {
-        c = ServerCheck(name, ServerState.fail, 'No answer in ${limit.inSeconds} s');
-      } catch (_) {
-        c = ServerCheck(name, ServerState.fail, 'Could not connect');
+        c = ServerCheck(name, ServerState.fail, 'No answer in ${limit.inSeconds} s', raw: _lastRaw ?? 'No answer in ${limit.inSeconds} s');
+      } catch (e) {
+        c = ServerCheck(name, ServerState.fail, 'Could not connect', raw: _lastRaw ?? '$e');
       }
       onResult(i, c);
     }
   }
 
-  static Future<(http.Response, int)> _timed(Uri u, String accept, {String? cookie}) async {
+  static Future<(http.Response, int)> _timed(Uri u, String accept, {String? cookie, Map<String, String> extra = const {}}) async {
     final sw = Stopwatch()..start();
-    final r = await get(u, {'User-Agent': hobeesUserAgent, 'Accept': accept, 'Cookie': ?cookie, ...RedlibConfig.headersFor(u)});
+    final http.Response r;
+    try {
+      r = await get(u, {'User-Agent': hobeesUserAgent, 'Accept': accept, 'Cookie': ?cookie, ...RedlibConfig.headersFor(u), ...extra});
+    } catch (e) {
+      _lastRaw = '${e is TimeoutException ? 'No answer in ${limit.inSeconds} s' : '$e'}\nfrom ${_where(u)}';
+      rethrow;
+    }
+    final body = r.body.trim();
+    _lastRaw = 'HTTP ${r.statusCode} from ${_where(u)} · ${sw.elapsedMilliseconds} ms'
+        '${body.isEmpty ? '' : '\n\n${body.length > 600 ? '${body.substring(0, 600)}…' : body}'}';
     return (r, sw.elapsedMilliseconds);
   }
+
+  /// The address without its query, so a key can never show up in the reply text.
+  static String _where(Uri u) => u.replace(query: '').toString().replaceAll(RegExp(r'\?$'), '');
 
   static String _http(int code) => switch (code) {
         403 => 'Blocked (HTTP 403)',
@@ -83,8 +110,8 @@ class ServerStatus {
 
   static String ageText(Duration d) => d.inMinutes < 60 ? '${d.inMinutes < 1 ? 1 : d.inMinutes} min' : lagText(d);
 
-  static Future<ServerCheck> _archive(String name, Uri u) async {
-    final (r, ms) = await _timed(u, 'application/json');
+  static Future<ServerCheck> _archive(String name, Uri u, {Map<String, String> extra = const {}}) async {
+    final (r, ms) = await _timed(u, 'application/json', extra: extra);
     if (r.statusCode != 200) return ServerCheck(name, ServerState.fail, _http(r.statusCode), ms: ms);
     Object? t;
     try {
@@ -207,7 +234,7 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Text(
             'One small request to each server, a second apart, for r/${ServerStatus.probeSub}\'s newest posts. '
-            'Nothing about your lists is sent.',
+            'Nothing about your lists is sent. Tap a server to see its full reply.',
             style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
           ),
         ),
@@ -217,6 +244,18 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
             leading: icon(c.state),
             title: Text(c.name),
             subtitle: Text(c.ms > 0 ? '${c.detail} · ${c.ms} ms' : c.detail),
+            trailing: c.raw == null ? null : const Icon(Icons.chevron_right),
+            onTap: c.raw == null
+                ? null
+                : () => showDialog<void>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: Text(c.name),
+                        content: SingleChildScrollView(
+                            child: SelectableText(c.raw!, style: const TextStyle(fontSize: 12, fontFamily: 'monospace'))),
+                        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+                      ),
+                    ),
           ),
       ]),
     );

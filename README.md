@@ -80,8 +80,7 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
 
 ### Settings and troubleshooting
 - **Settings search**: a field pinned at the top filters settings by name and a few extra words (e.g. "brightness" finds Keep screen on).
-- **Server status** (Settings, or from the archive notice): checks each archive, Reddit and your Redlib once, and shows the connection and VPN.
-- **Test archives** asks PullPush and Arctic Shift at the same time, outside the app's request queue so a busy queue can't hold it, stops each after 30 seconds, and shows how far behind Arctic Shift's newest post is.
+- **Server status** (Settings → Troubleshooting, or tap the archive notice): the one place to check the servers. It asks Arctic Shift, PullPush (with your key, if set), Reddit and each Redlib server once, shows each answer as it arrives along with how far behind the archives are, and shows your connection and VPN. Tap a server to see its full reply.
 - **Speed**: saving measured picture sizes is batched and indexed, so it no longer holds up search, lists, downloads and page loads after a big catch-up.
 
 ### Updates
@@ -129,7 +128,7 @@ Requests are paced and back off when a source is busy. After 5 server errors in 
 
 - Background refresh skips runs while the phone is on untrusted Wi-Fi.
 - Posts from Arctic Shift can be hours or days behind Reddit; without Redlib the newest posts wait until it catches up.
-- PullPush is often slow or unreachable; Test archives shows "no answer in 30 s" when it is.
+- PullPush is often slow or unreachable; Server status shows "No answer in 10 s" when it is.
 - Public Redlib instances come and go, and some block automated requests; your own Redlib is the dependable option.
 - Pictures deleted by their poster are often gone for good unless the Wayback Machine saved them.
 
