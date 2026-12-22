@@ -86,7 +86,18 @@ class SubSearch {
     int? before = fromStart ? null : int.tryParse(cur ?? '');
     if (end != null && (before == null || before > end)) before = end;
     if (start != null && before != null && before <= start) return -1;
-    final rows = await Archive.subPage(p.sub, title: parseQuery(p.q).serverTitle, author: p.author, after: start, before: before);
+    // The newest page of a plain subreddit page also asks Reddit's listing (through Redlib), which the archive can
+    // run days behind; that part is done even when the archive fails.
+    final newest = before == null && r == null && p.q.isEmpty && p.author.isEmpty;
+    List<Map<String, dynamic>> rows;
+    Object? archiveFailed;
+    try {
+      rows = await Archive.subPage(p.sub, title: parseQuery(p.q).serverTitle, author: p.author, after: start, before: before);
+    } catch (e) {
+      if (!newest) rethrow;
+      archiveFailed = e;
+      rows = const [];
+    }
     final posts = <Post>[];
     int? oldest;
     for (final d in rows) {
@@ -98,8 +109,12 @@ class SubSearch {
       if (x != null) posts.add(x);
     }
     await Db.savePosts(source, posts);
-    // The newest page of a plain subreddit page: mark which posts Reddit still lists (in the background).
-    if (before == null && r == null && p.q.isEmpty && p.author.isEmpty) unawaited(Archive.markSubLive(source, p.sub, posts));
+    // Waited for, so the refresh shows (and counts) the newest posts it brings.
+    final live = newest ? await Archive.markSubLive(source, p.sub, posts) : 0;
+    if (archiveFailed != null) {
+      if (live == 0) throw archiveFailed;
+      return live; // the archive's cursor stays where it was: asked again on the next scroll
+    }
     final full = rows.any((d) => d['_hobee_full'] == true) || rows.length >= 100;
     if (fromStart && cur != null) return posts.length;
     if (!full && r != null) return posts.isEmpty ? -1 : posts.length; // range ran out, not the sub

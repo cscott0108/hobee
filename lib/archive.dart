@@ -651,14 +651,14 @@ class Archive {
   /// Subreddit page: asks Reddit's newest listing which of [posts] (the archive's newest page) are still up,
   /// marks them Live or Removed, saves them again and tells the grid. Posts the listing has that the archive
   /// doesn't yet (it can run hours or days behind) are added too, so opening a page shows its newest posts.
-  /// Quietly does nothing when no listing answers.
-  static Future<void> markSubLive(String source, String sub, List<Post> posts) async {
-    if (!RedlibConfig.enabled.value) return;
+  /// Quietly does nothing when no listing answers. Returns how many posts it added.
+  static Future<int> markSubLive(String source, String sub, List<Post> posts) async {
+    if (!RedlibConfig.enabled.value) return 0;
     final List<Map<String, dynamic>> live;
     try {
       live = await subLive(sub).timeout(const Duration(seconds: 20));
     } catch (_) {
-      return;
+      return 0;
     }
     final ids = {for (final d in live) '${d['id']}'};
     final missing = missingFromLive([for (final p in posts) p.raw], live);
@@ -679,16 +679,21 @@ class Archive {
       final t = p.raw['created_utc'];
       if (t is num && t.toInt() > top) top = t.toInt();
     }
+    var added = 0;
     for (final d in live) {
       final t = d['created_utc'];
       if (have.contains('${d['id']}') || t is! num || t.toInt() <= top) continue;
       if ('${d['subreddit']}'.toLowerCase() != sub.toLowerCase()) continue;
       final p = Post.fromJson({...d, '_hobee_live': true, '_hobee_src': 'redlib', '_hobee_thin': true});
-      if (p != null) changed.add(p);
+      if (p != null) {
+        changed.add(p);
+        added++;
+      }
     }
-    if (changed.isEmpty) return;
+    if (changed.isEmpty) return 0;
     await Db.savePosts(source, changed);
     pageSaved.value = (source: source, at: DateTime.now().microsecondsSinceEpoch);
+    return added;
   }
 
   /// Recent posts in a subreddit from Arctic Shift (no login, paced, 429 backoff). Used for account suggestions.
