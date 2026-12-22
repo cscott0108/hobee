@@ -242,13 +242,14 @@ class Archive {
 
   /// [retries] > 0 also retries timeouts, network errors and 5xx with exponential backoff
   /// (used for deep account paging, where one hiccup must not stop the whole history).
-  static Future<List<Map<String, dynamic>>> _getJsonList(Uri u, {bool retry429 = false, Map<String, String> extra = const {}, int retries = 0, bool retrySlow = true}) async {
+  /// [queue] false skips the per-host queue and its pauses (only for the one-off Test archives ping).
+  static Future<List<Map<String, dynamic>>> _getJsonList(Uri u, {bool retry429 = false, Map<String, String> extra = const {}, int retries = 0, bool retrySlow = true, bool queue = true}) async {
     final maxAttempts = retries > 0 ? retries + 1 : 2;
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       final last = attempt == maxAttempts - 1;
       Duration backoff() => Duration(seconds: (2 << attempt).clamp(2, 30));
       final queued = DateTime.now();
-      await _pace(u.host);
+      if (queue) await _pace(u.host);
       final start = DateTime.now();
       // Archive pace log: every attempt, with how long it queued, how long the reply took and what came back.
       void rec(String result, {int status = 0, int rows = 0, String msg = '', int? reset}) => PaceLog.request(
@@ -359,38 +360,68 @@ class Archive {
     return t == null ? null : t + 1;
   }
 
-  static Future<List<Map<String, dynamic>>> _query(ArchiveProvider p, String name, String? sub, int? before) {
+  static Future<List<Map<String, dynamic>>> _query(ArchiveProvider p, String name, String? sub, int? before, {bool queue = true}) {
     switch (p) {
       case ArchiveProvider.pullpush:
         return _getJsonList(Uri.https('api.pullpush.io', '/reddit/search/submission/', {
           'author': name, 'size': '100', 'sort': 'desc', 'sort_type': 'created_utc',
           'subreddit': ?sub,
           if (before != null) 'before': '$before',
-        }), extra: ArchiveConfig.pullpushKey.value.isEmpty ? const {} : {'Authorization': 'Bearer ${ArchiveConfig.pullpushKey.value}', 'X-API-Key': ArchiveConfig.pullpushKey.value});
+        }), queue: queue, extra: ArchiveConfig.pullpushKey.value.isEmpty ? const {} : {'Authorization': 'Bearer ${ArchiveConfig.pullpushKey.value}', 'X-API-Key': ArchiveConfig.pullpushKey.value});
       case ArchiveProvider.arcticShift:
         return _getJsonList(Uri.https('arctic-shift.photon-reddit.com', '/api/posts/search', {
           if (name.isNotEmpty) 'author': name, 'limit': '100', 'sort': 'desc',
           'subreddit': ?sub,
           if (before != null) 'before': '$before',
-        }), retry429: true, retries: 3);
+        }), queue: queue, retry429: true, retries: 3);
     }
   }
 
-  /// Settings 'Test archives': one small request per provider; returns a human-readable line each.
-  static Future<List<String>> test({String author = 'spez'}) async {
-    final out = <String>[];
-    for (final p in ArchiveProvider.values) {
+  /// How long Test archives waits for each archive before showing "no answer".
+  static Duration testTimeout = const Duration(seconds: 30);
+
+  /// Settings 'Test archives': one small request per provider, all at once and outside the app's request
+  /// queue (so a busy or paused queue can't hold it), each stopped after [testTimeout]. Returns a line each,
+  /// then how far behind Arctic Shift's newest post is.
+  static Future<List<String>> test({String author = 'spez', DateTime? now}) {
+    final secs = testTimeout.inSeconds;
+    Future<String> one(ArchiveProvider p) async {
       final sw = Stopwatch()..start();
       try {
-        final rows = await _query(p, author, null, null);
-        out.add('${archiveLabels[p]}: OK (HTTP 200, ${rows.length} posts for u/$author, ${sw.elapsedMilliseconds} ms)');
+        final rows = await _query(p, author, null, null, queue: false).timeout(testTimeout);
+        return '${archiveLabels[p]}: OK (HTTP 200, ${rows.length} posts for u/$author, ${sw.elapsedMilliseconds} ms)';
+      } on TimeoutException {
+        return '${archiveLabels[p]}: no answer in $secs s';
       } on _Unavailable catch (e) {
-        out.add('${archiveLabels[p]}: ${e.why}\n${e.detail}');
+        return '${archiveLabels[p]}: ${e.why}\n${e.detail}';
       } catch (e) {
-        out.add('${archiveLabels[p]}: $e');
+        return '${archiveLabels[p]}: $e';
       }
     }
-    return out;
+    Future<String> behind() async {
+      const label = 'Arctic Shift newest post';
+      try {
+        final rows = await _getJsonList(Uri.https('arctic-shift.photon-reddit.com', '/api/posts/search',
+            {'subreddit': 'pics', 'limit': '1', 'sort': 'desc'}), queue: false).timeout(testTimeout);
+        final t = rows.isEmpty ? 0 : _ts(rows.first);
+        if (t <= 0) return '$label: unknown';
+        return '$label: ${behindText((now ?? DateTime.now()).difference(DateTime.fromMillisecondsSinceEpoch(t * 1000)))}';
+      } on TimeoutException {
+        return '$label: no answer in $secs s';
+      } catch (_) {
+        return '$label: unknown';
+      }
+    }
+    return Future.wait([...ArchiveProvider.values.map(one), behind()]);
+  }
+
+  /// How old an archive's newest post is, in words.
+  @visibleForTesting
+  static String behindText(Duration d) {
+    if (d.isNegative) d = Duration.zero;
+    if (d.inHours < 1) return 'up to date (${d.inMinutes} min old)';
+    if (d.inHours < 48) return '${d.inHours} h behind';
+    return '${(d.inMinutes / 1440).toStringAsFixed(1)} days behind';
   }
 
   static int _ts(Map d) => ((d['created_utc'] ?? 0) is num) ? (d['created_utc'] as num).toInt() : int.tryParse('${d['created_utc']}') ?? 0;
