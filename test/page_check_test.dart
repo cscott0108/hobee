@@ -79,6 +79,11 @@ void main() {
     expect(await Following.checkedRecently('sr:sample_sub_other', now: t0), isNull, reason: 'not followed');
     expect(await Following.checkedRecently('$src?q=cats', now: t0), isNull, reason: 'a search in it');
 
+    // The page's own refresh asked Redlib too: that counts as well.
+    final later = t0.add(const Duration(minutes: 20));
+    await Following.pageChecked(src, now: later);
+    expect(await Following.checkedRecently(src, now: later.add(const Duration(minutes: 5))), later.toLocal());
+
     // Redlib off: the archive round's check time counts instead.
     RedlibConfig.enabled.value = false;
     addTearDown(() => RedlibConfig.enabled.value = true);
