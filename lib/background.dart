@@ -8,6 +8,7 @@ import 'app_active.dart';
 import 'archive.dart' show ArchiveConfig;
 import 'following.dart';
 import 'pace_log.dart';
+import 'page_check.dart';
 import 'public_sources.dart' show RedlibConfig;
 import 'follows.dart';
 import 'net_guard.dart';
@@ -172,7 +173,7 @@ class BackgroundRefresh {
       final src = followingKey(pid);
       final end = start.add(maxRun);
       var first = true, posts = 0;
-      final checks = Following.checksDone;
+      final checks = Following.checksDone, pages = Following.mirrorPagesRead;
       while (now().isBefore(end)) {
         // Hobees is open: its own update carries on, so this run stops (checked between batches).
         if (await AppActive.openElsewhere(now: now)) break;
@@ -187,6 +188,8 @@ class BackgroundRefresh {
         await Following.mirrorTop(src, until: end, keepGoing: () async => !await AppActive.openElsewhere(now: now));
       }
       await _noteRun(start, minutes: now().difference(start).inMinutes, checked: Following.checksDone - checks, posts: posts);
+      // Something was read: that's the list's last success too (shown at the end of the Following page's bar).
+      if (Following.checksDone - checks + Following.mirrorPagesRead - pages > 0) await PageCheck.success(src);
     } finally {
       await sp.remove(runningKey);
     }

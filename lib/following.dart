@@ -340,8 +340,9 @@ class Following {
   static const pageFresh = Duration(minutes: 15);
 
   /// When Following last read the newest posts of [source]'s channel (a user or subreddit page you follow in the
-  /// list shown), if that was under [pageFresh] ago; null otherwise. With Redlib on, only a Redlib pass counts
-  /// (the archive can be days behind and the page would still ask Redlib); with Redlib off, the archive round.
+  /// list shown), if that was under [pageFresh] ago; null otherwise. With Redlib on, only a Redlib read counts (a
+  /// Redlib pass, or the page's own refresh, which asks Redlib too; the archive can be days behind); with Redlib
+  /// off, the archive round.
   static Future<DateTime?> checkedRecently(String source, {DateTime? now}) async {
     String? author, sub;
     if (isDeep(source)) {
@@ -361,7 +362,10 @@ class Following {
     final src = followingKey(pid);
     final DateTime? at;
     if (RedlibConfig.enabled.value) {
-      at = await _mirrorReadAt(src, f);
+      final pass = await _mirrorReadAt(src, f);
+      final page = int.tryParse((await Db.cursor('pageread|${_unitKey(src, f)}')).$1 ?? '');
+      final pageAt = page == null ? null : DateTime.fromMillisecondsSinceEpoch(page);
+      at = pass == null || (pageAt != null && pageAt.isAfter(pass)) ? pageAt : pass;
     } else {
       final s = await _state(src, f);
       at = s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(s.at);
@@ -392,6 +396,8 @@ class Following {
     final pid = FollowStore.active.value;
     if (pid == null || !(await FollowStore.follows(pid)).contains(f)) return 0;
     final src = followingKey(pid);
+    // The page asked Redlib for its newest posts too: for [checkedRecently] that's as good as a Redlib pass.
+    if (RedlibConfig.enabled.value) await Db.setCursor('pageread|${_unitKey(src, f)}', '${(now ?? DateTime.now()).millisecondsSinceEpoch}');
     final s = await _state(src, f);
     if (s.at == 0 || s.newest == null) return 0; // never checked: its first check fills it the usual way
     final fresh = (await Db.loadPage(source, limit: pageSize)).where((p) => p.created > s.newest!).toList();
@@ -613,6 +619,12 @@ class Following {
   static final _mirrorAt = <String, DateTime>{};
   static final _mirrorDue = <String>{};
 
+  /// Rounds started by a pull-down: their Redlib pass doesn't wait for [mirrorEvery].
+  static final _forcedRound = <String>{};
+
+  /// Listing pages a Redlib pass has read in this process (with [checksDone], whether a run read anything).
+  static int mirrorPagesRead = 0;
+
   /// When the last mirror pass for [source] ran, saved so the background task (its own isolate) sees it too.
   static Future<void> _loadMirrorAt(String source) async {
     final v = int.tryParse((await Db.cursor('mirror_at|$source')).$1 ?? '');
@@ -651,12 +663,14 @@ class Following {
   }
 
   /// Whether [source] should get a mirror pass now: the archive is behind, Redlib is on, and the last pass was
-  /// over [mirrorEvery] ago (or a catch-up is waiting on your own instance, which doesn't wait).
+  /// over [mirrorEvery] ago (or you pulled down ([force]), or a catch-up is waiting on your own instance, which
+  /// doesn't wait).
   @visibleForTesting
-  static bool mirrorWanted(String source, {DateTime? now}) {
+  static bool mirrorWanted(String source, {DateTime? now, bool force = false}) {
     final d = ArchiveLag.behind.value;
     final behind = noArchive || (d != null && d >= ArchiveLag.threshold);
     if (!behind || !RedlibConfig.enabled.value) return false;
+    if (force) return true; // you pulled down: Redlib is where the newest posts come from, so ask it now
     if (RedlibConfig.own && RedlibConfig.catchUpOnce.value) return true;
     final last = _mirrorAt[source];
     return last == null || (now ?? DateTime.now()).difference(last) >= mirrorEvery;
@@ -721,6 +735,7 @@ class Following {
       return 0;
     }
     final started = now ?? DateTime.now();
+    final before = (await Db.cursor('mirror_at|$source')).$1;
     _mirrorAt[source] = started;
     await Db.setCursor('mirror_at|$source', '${started.millisecondsSinceEpoch}');
     final follows = await FollowStore.follows(pid);
@@ -802,6 +817,7 @@ class Following {
         try {
           pg = await mirrorPage(f, after);
           inRow = 0;
+          mirrorPagesRead++;
         } catch (e) {
           why = e is PublicFail ? e.detail.replaceAll('\n', ' | ') : e.runtimeType.toString();
           if (e is PublicFail && (e.why == Redlib.notConnected || e.why == Redlib.keyRefused)) {
@@ -866,6 +882,17 @@ class Following {
       if (rest && !stopped && !down) nextKey = others[(others.indexOf(f) + 1) % others.length].key;
     }
     if (!bg) await _markAppPass(source, false);
+    if (stopped) {
+      // Cut short (Hobees opened, the background run's time ran out, a new refresh): not a whole pass, so the
+      // next one doesn't wait [mirrorEvery] for it. The pages it read stay marked, so that one carries on.
+      final b = int.tryParse(before ?? '');
+      await Db.setCursor('mirror_at|$source', before);
+      if (b == null) {
+        _mirrorAt.remove(source);
+      } else {
+        _mirrorAt[source] = DateTime.fromMillisecondsSinceEpoch(b);
+      }
+    }
     if (nextKey != null) await Db.setCursor('mirror_next|$source', nextKey);
     // Caught up: every favourite needed just its newest listing page, with no rate limit. The next pass then goes
     // at the normal pace.
@@ -917,6 +944,7 @@ class Following {
     // is due after its learned rest ([dueAt]; quiet ones overnight); pull-to-refresh checks all but the ones just checked.
     if (fromStart || !_round.containsKey(source)) {
       final force = _force.remove(source);
+      force ? _forcedRound.add(source) : _forcedRound.remove(source);
       await _planRests(follows, {for (final f in follows) f.key: states[f]!}, t);
       final stale = follows
           .where((f) => force
@@ -1105,7 +1133,7 @@ class Following {
       // if it is, have the refresher ask a Redlib mirror for the top pages' newest posts.
       if (!archiveOff) await ArchiveLag.check();
       await _loadMirrorAt(source);
-      if (mirrorWanted(source, now: DateTime.fromMillisecondsSinceEpoch(t))) _mirrorDue.add(source);
+      if (mirrorWanted(source, now: DateTime.fromMillisecondsSinceEpoch(t), force: _forcedRound.remove(source))) _mirrorDue.add(source);
       PaceLog.marker('round_end', 'checked=$checked;total=$total;failed=$failed;gap_ms=${gap.inMilliseconds}'
               '${noArchive ? ';archive_${archiveOff ? 'off' : 'down=${archiveDown.value}'};waiting=${_waiting[source]}' : ''}')
           .ignore();
@@ -1189,6 +1217,7 @@ class FollowingRefresher {
     _source = source;
     () async {
       var first = true;
+      final read0 = Following.checksDone + Following.mirrorPagesRead;
       try {
         while (gen == _gen) {
           final n = await Following.fetchMore(source, fromStart: first && fromStart);
@@ -1200,8 +1229,14 @@ class FollowingRefresher {
           if (n < 0 || !Following.refreshing(source)) break;
         }
         if (gen == _gen) {
+          // A success only when something was read (an archive check or a Redlib page): a round with nothing due
+          // and no Redlib pass leaves the last real success as it was.
           final line = followingStatus.value;
-          await (roundFailed(line) ? PageCheck.failure(source, line!) : PageCheck.success(source));
+          if (roundFailed(line)) {
+            await PageCheck.failure(source, line!);
+          } else if (Following.checksDone + Following.mirrorPagesRead > read0) {
+            await PageCheck.success(source);
+          }
         }
       } catch (e) {
         // A failed batch ends this loop; the next refresh or scroll starts it again. Say so, rather than leave the

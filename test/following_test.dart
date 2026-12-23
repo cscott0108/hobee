@@ -937,6 +937,24 @@ void main() {
       expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 1))), isTrue, reason: 'nothing saved either');
     });
 
+    test('a pass cut short after a page doesn\'t start the 30-minute wait; a pull-down skips the wait', () async {
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      Following.mirrorGap = Duration.zero;
+      final asked = <String>[];
+      Following.mirrorPage = mirrorOf({'r/aa': [9000]}, asked);
+      var calls = 0;
+      await Following.mirrorTop(src, now: t0, keepGoing: () async => calls++ < 2);
+      expect(asked, hasLength(1), reason: 'read one page, then Hobees was opened');
+      expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 1))), isTrue, reason: 'cut short: no wait');
+      Following.debugReset(); // a new isolate: only the saved time is left
+      await Following.fetchMore(src, now: t0);
+      expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 1))), isTrue, reason: 'nothing saved either');
+
+      await Following.mirrorTop(src, now: t0.add(const Duration(minutes: 2)));
+      expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 3))), isFalse, reason: 'a whole pass starts the wait');
+      expect(Following.mirrorWanted(src, now: t0.add(const Duration(minutes: 3)), force: true), isTrue, reason: 'you pulled down');
+    });
+
     test('only while the archive is behind, Redlib is on, and not again within 30 minutes', () {
       expect(Following.mirrorWanted(src, now: t0), isFalse, reason: 'archive delay unknown');
       ArchiveLag.behind.value = const Duration(hours: 1);
