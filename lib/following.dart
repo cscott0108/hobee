@@ -361,7 +361,7 @@ class Following {
     final src = followingKey(pid);
     final DateTime? at;
     if (RedlibConfig.enabled.value) {
-      at = await _mirrorAt(src, f);
+      at = await _mirrorReadAt(src, f);
     } else {
       final s = await _state(src, f);
       at = s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(s.at);
@@ -640,7 +640,7 @@ class Following {
           jsonEncode({'t': top, 'b': bottom, 'id': bottomId, 'at': DateTime.now().millisecondsSinceEpoch}));
 
   /// When a Redlib pass last read [f]'s newest posts (null: never, or before passes kept the time).
-  static Future<DateTime?> _mirrorAt(String source, Follow f) async {
+  static Future<DateTime?> _mirrorReadAt(String source, Follow f) async {
     final v = (await Db.cursor('mirror|${_unitKey(source, f)}')).$1;
     try {
       final at = v == null ? null : (jsonDecode(v) as Map)['at'];
