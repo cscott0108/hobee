@@ -10,6 +10,7 @@ import 'background.dart' show BackgroundRefresh;
 import 'db.dart';
 import 'follows.dart';
 import 'models.dart';
+import 'page_check.dart';
 import 'pace_log.dart';
 import 'public_sources.dart' show KeepFresh, PublicFail, PublicPage, Redlib, RedlibConfig;
 import 'sub_search.dart' show isSubSearch, subParts;
@@ -310,9 +311,10 @@ class Following {
   }
 
   /// A user or subreddit page was opened in Deep Search. If a running refresh round still has it to check, it
-  /// moves to the front. A page with nothing saved yet shows at once what your Following lists already saved
-  /// for it; the archive then adds newer and older posts as usual (only once the saved posts are indexed: a
-  /// full scan would cost more than it saves). Returns posts copied.
+  /// moves to the front. The page shows at once what your Following lists saved for it that it doesn't have yet:
+  /// everything on its first visit, the posts newer than its own newest after that; the archive and Redlib then
+  /// add newer and older posts as usual (only once the saved posts are indexed: a full scan would cost more than
+  /// it saves). Returns posts copied.
   static Future<int> channelOpened(String source) async {
     String? author, sub;
     if (isDeep(source)) {
@@ -326,11 +328,47 @@ class Following {
       return 0;
     }
     bump(author: author, sub: sub);
-    if (!Db.channelsReady || await Db.count(source) > 0) return 0;
-    final posts = await Db.followedChannel(author: author, sub: sub);
+    if (!Db.channelsReady) return 0;
+    final top = await Db.count(source) > 0 ? await Db.newest(source) : null;
+    final posts = await Db.followedChannel(author: author, sub: sub, after: top);
     if (posts.isEmpty) return 0;
     await Db.savePosts(source, posts);
     return posts.length;
+  }
+
+  /// How long after Following checked a channel its page doesn't check again on its own when opened.
+  static const pageFresh = Duration(minutes: 15);
+
+  /// When Following last read the newest posts of [source]'s channel (a user or subreddit page you follow in the
+  /// list shown), if that was under [pageFresh] ago; null otherwise. With Redlib on, only a Redlib pass counts
+  /// (the archive can be days behind and the page would still ask Redlib); with Redlib off, the archive round.
+  static Future<DateTime?> checkedRecently(String source, {DateTime? now}) async {
+    String? author, sub;
+    if (isDeep(source)) {
+      (author, sub) = deepParts(source);
+    } else if (isSubSearch(source)) {
+      final p = subParts(source);
+      if (p.q.trim().isNotEmpty) return null;
+      sub = p.sub;
+      author = p.author.isEmpty ? null : p.author;
+    } else {
+      return null;
+    }
+    if ((author == null) == (sub == null) || (author ?? sub)!.isEmpty) return null;
+    final f = author != null ? Follow(FollowKind.user, author) : Follow(FollowKind.sub, sub!);
+    final pid = FollowStore.active.value;
+    if (pid == null || !(await FollowStore.follows(pid)).contains(f)) return null;
+    final src = followingKey(pid);
+    final DateTime? at;
+    if (RedlibConfig.enabled.value) {
+      at = await _mirrorReadAt(src, f);
+    } else {
+      final s = await _state(src, f);
+      at = s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(s.at);
+    }
+    if (at == null) return null;
+    final age = (now ?? DateTime.now()).difference(at);
+    return age.isNegative || age > pageFresh ? null : at;
   }
 
   /// A page you follow just read its newest posts from the archive (opened, or refreshed at the top): that counts
@@ -598,7 +636,19 @@ class Following {
   }
 
   static Future<void> _setMirrorMark(String source, Follow f, int top, int bottom, String bottomId) =>
-      Db.setCursor('mirror|${_unitKey(source, f)}', jsonEncode({'t': top, 'b': bottom, 'id': bottomId}));
+      Db.setCursor('mirror|${_unitKey(source, f)}',
+          jsonEncode({'t': top, 'b': bottom, 'id': bottomId, 'at': DateTime.now().millisecondsSinceEpoch}));
+
+  /// When a Redlib pass last read [f]'s newest posts (null: never, or before passes kept the time).
+  static Future<DateTime?> _mirrorReadAt(String source, Follow f) async {
+    final v = (await Db.cursor('mirror|${_unitKey(source, f)}')).$1;
+    try {
+      final at = v == null ? null : (jsonDecode(v) as Map)['at'];
+      return at is int ? DateTime.fromMillisecondsSinceEpoch(at) : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Whether [source] should get a mirror pass now: the archive is behind, Redlib is on, and the last pass was
   /// over [mirrorEvery] ago (or a catch-up is waiting on your own instance, which doesn't wait).
@@ -1149,10 +1199,19 @@ class FollowingRefresher {
           }
           if (n < 0 || !Following.refreshing(source)) break;
         }
+        if (gen == _gen) {
+          final line = followingStatus.value;
+          await (roundFailed(line) ? PageCheck.failure(source, line!) : PageCheck.success(source));
+        }
       } catch (e) {
         // A failed batch ends this loop; the next refresh or scroll starts it again. Say so, rather than leave the
         // last "Checking for newer posts: X of Y" up as if it were still going.
-        if (gen == _gen) followingStatus.value = 'Update stopped (${Following.failReason(e)}) · pull down to retry';
+        if (gen == _gen) {
+          followingStatus.value = 'Update stopped (${Following.failReason(e)}) · pull down to retry';
+          try {
+            await PageCheck.failure(source, Following.failReason(e));
+          } catch (_) {}
+        }
       } finally {
         if (gen == _gen) _source = null;
       }
@@ -1164,6 +1223,14 @@ class FollowingRefresher {
     _source = null;
   }
 }
+
+/// Whether a Following round's last line says it failed (not just slowed down or skipped the archive by choice).
+bool roundFailed(String? line) =>
+    line != null &&
+    (line.startsWith('Update stopped') ||
+        line.contains('Secure path not connected') ||
+        line.contains('SecuRDP refused the key') ||
+        line.contains('Arctic Shift is down'));
 
 /// How a followed subreddit or user is doing, from its saved check state.
 enum ChannelHealth { unchecked, active, quiet, dead, failing }

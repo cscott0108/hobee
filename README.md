@@ -34,7 +34,8 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
 - **Smart refresh**: each round checks your 30 most-viewed pages first, then the rest by how long since they were checked. Pages that rarely post are checked less often, at a quiet hour you pick (4 AM by default).
 - **Filling back**: after checking for new posts, it adds older history (2 months for subreddits, 6 months for users) with a time estimate.
 - **Background refresh** (off by default): keeps one list of your choice up to date every few hours, only on trusted Wi-Fi.
-- **Status bar** while a page loads: what it's checking, how many newer and older posts it found, and how old the newest post is.
+- **Status bar** while a page loads: what it's checking, how many newer and older posts it found, and how old the newest post is. When it's done it also says when the page last updated successfully and, if the check before failed, when that was (kept across restarts).
+- **Pages reuse what Following found**: opening a followed subreddit or user shows at once the posts Following has that the page doesn't yet, and if Following read that page in the last 15 minutes the page doesn't ask the servers again (pull down to check anyway).
 - **"N new posts" pill** that counts only posts newer than what you've seen.
 - **Follow button** on subreddit and user pages, duplicate cleanup across lists, and Back that returns to the list you came from.
 - **"Archive is behind" notice**: when Arctic Shift has had no new posts for hours (measured on busy public subreddits), the feed says so, and Redlib fills the gap (below).

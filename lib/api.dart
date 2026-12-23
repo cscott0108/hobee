@@ -1,5 +1,6 @@
 import 'app_active.dart' show PageLoad;
 import 'following.dart';
+import 'page_check.dart';
 import 'net_guard.dart';
 import 'reddit_session.dart';
 import 'dart:convert';
@@ -52,9 +53,16 @@ class Api {
     if (isSubSearch(source) || isDeep(source)) {
       // The newest posts are read on a refresh or the first page: that counts as the channel's Following check.
       final newest = fromStart || await Db.count(source) == 0;
-      final n = await PageLoad.run(() => isDeep(source)
-          ? Archive.fetchMore(source, fromStart: fromStart)
-          : SubSearch.fetchMore(source, fromStart: fromStart), source: source);
+      final int n;
+      try {
+        n = await PageLoad.run(() => isDeep(source)
+            ? Archive.fetchMore(source, fromStart: fromStart)
+            : SubSearch.fetchMore(source, fromStart: fromStart), source: source);
+      } catch (e) {
+        if (newest) await PageCheck.failure(source, e).catchError((_) {});
+        rethrow;
+      }
+      if (newest) await PageCheck.success(source).catchError((_) {});
       if (newest && n >= 0) {
         try {
           await Following.pageChecked(source);

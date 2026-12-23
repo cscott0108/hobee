@@ -73,15 +73,21 @@ void main() {
     expect([for (final p in await Db.followedChannel(author: 'amy', sub: 'pics')) p.id], ['d', 'a']);
   });
 
-  test('a channel page with nothing saved starts from the Following posts; searches and filled pages are left alone', () async {
+  test('a channel page starts from the Following posts, then gets the newer ones on each visit; searches are left alone', () async {
     await Db.savePosts('fol:1', [post('a', 'pics', 'amy', t: 1), post('b', 'cats', 'amy', t: 2), post('c', 'pics', 'bob', t: 3)]);
     expect(await Following.channelOpened('deep:amy'), 0, reason: 'not indexed yet');
     await Db.backfillChannels(pause: Duration.zero);
     expect(await Following.channelOpened('deep:amy'), 2);
     expect([for (final p in await Db.load('deep:amy')) p.id], ['b', 'a']);
     expect(await Following.channelOpened('deep:amy'), 0, reason: 'already has posts');
-    expect(await Following.channelOpened('deep:amy@pics'), 1);
-    expect(await Following.channelOpened('sr:pics'), 2);
+    // Following got a newer post since: the next visit copies just that one in.
+    await Db.savePosts('fol:1', [post('z', 'pics', 'amy', t: 9)]);
+    await Db.backfillChannels(pause: Duration.zero);
+    expect(await Following.channelOpened('deep:amy'), 1);
+    expect([for (final p in await Db.load('deep:amy')) p.id], ['z', 'b', 'a']);
+    expect(await Following.channelOpened('deep:amy'), 0, reason: 'nothing newer left');
+    expect(await Following.channelOpened('deep:amy@pics'), 2); // a and z
+    expect(await Following.channelOpened('sr:pics'), 3); // a, c and z
     expect(await Following.channelOpened('sr:cats?q=kitten'), 0);
     expect(await Following.channelOpened('fol:1'), 0);
     expect(await Following.channelOpened('deep:nobody'), 0);

@@ -7,6 +7,7 @@ import 'app_active.dart' show PageLoad;
 import 'archive_lag.dart';
 import 'db.dart';
 import 'following.dart';
+import 'page_check.dart';
 
 /// A page's loading progress for the drop-down bar between its title row and its search bar: what it's doing,
 /// and how many posts this update found newer than the top of the page (they go to the top; the "new posts" pill
@@ -35,12 +36,36 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
   bool _busy = false, _shown = false, _disposed = false;
   int _top = 0, _count0 = 0, _newer = 0, _older = 0, _newest = 0;
   Timer? _tick, _hide;
+  CheckRecord _rec = const CheckRecord();
+  String? _note;
 
   LoadStatus(this.source) {
     PageLoad.loading.addListener(_check);
     FollowingRefresher.active.addListener(_check);
     followingStatus.addListener(_changed);
+    PageCheck.version.addListener(_reread);
     _check();
+    _reread();
+  }
+
+  /// The page's last success and failure, read again whenever a check is recorded. A check that just failed
+  /// keeps the bar up, so you see it.
+  Future<void> _reread() async {
+    final r = await PageCheck.read(source);
+    if (_disposed) return;
+    _rec = r;
+    if (!_busy && _shown && r.failedLast) _hide?.cancel();
+    notifyListeners();
+  }
+
+  /// Shows [note] for a moment instead of loading (e.g. a page your Following list has just checked).
+  void showNote(String note) {
+    if (_disposed || _busy) return;
+    _note = note;
+    _hide?.cancel();
+    _show(true);
+    notifyListeners();
+    _hide = Timer(LoadStatus.linger, () => _show(false));
   }
 
   @override
@@ -77,8 +102,11 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
   bool get shown => _shown;
 
   /// The full line; the bar shows [compactStatus] of it.
-  String get text => loadStatusLine(
-      following: _following, busy: _busy, followingLine: followingStatus.value, newer: _newer, older: _older, newest: _newest);
+  String get text => !_busy && _note != null
+      ? _note!
+      : loadStatusLine(
+          following: _following, busy: _busy, followingLine: followingStatus.value, newer: _newer, older: _older, newest: _newest,
+          check: _rec);
 
   bool get _following => isFollowing(source);
   bool get _nowBusy =>
@@ -99,6 +127,7 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
     final b = _nowBusy;
     if (b && !_busy) {
       _busy = true;
+      _note = null;
       _hide?.cancel();
       _top = await Db.newest(source);
       _count0 = await Db.count(source);
@@ -112,10 +141,12 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
       _busy = false;
       _tick?.cancel();
       await _counts();
+      _rec = await PageCheck.read(source);
       if (_disposed) return;
       notifyListeners();
-      // An update that stopped stays up, so you see why.
+      // An update that stopped or failed stays up, so you see why.
       if (_following && stoppedLine(followingStatus.value)) return;
+      if (_rec.failedLast) return;
       _hide = Timer(LoadStatus.linger, () => _show(false));
       unawaited(ArchiveLag.check());
     }
@@ -138,6 +169,7 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
     PageLoad.loading.removeListener(_check);
     FollowingRefresher.active.removeListener(_check);
     followingStatus.removeListener(_changed);
+    PageCheck.version.removeListener(_reread);
     _tick?.cancel();
     _hide?.cancel();
     _anim.dispose();
@@ -178,7 +210,6 @@ class LoadStatusLine extends StatelessWidget {
 /// Whether the Following line says why an update stopped (a failed batch, or your SecuRDP link down or refusing
 /// the key during a mirror pass) or slowed down (a rate limit turned Fast catch-up off): the bar keeps it up
 /// instead of "Done", so you see why.
-@visibleForTesting
 bool stoppedLine(String? line) =>
     line != null &&
     (line.startsWith('Update stopped') ||
@@ -197,13 +228,17 @@ String loadStatusLine({
   required int newer,
   required int older,
   int newest = 0,
+  CheckRecord? check,
   DateTime? now,
 }) {
   final counts = '+$newer newer · +$older older';
   if (busy) return '${following ? (followingLine ?? 'Updating…') : 'Loading posts…'} · $counts';
-  if (following && stoppedLine(followingLine)) return '$followingLine · $counts';
+  final ct = check == null ? '' : checkText(check, now: now);
+  final tail = ct.isEmpty ? '' : ' · $ct';
+  if (following && stoppedLine(followingLine)) return '$followingLine · $counts$tail';
+  if (check != null && check.failedLast) return 'Check failed · $counts$tail';
   final age = newer > 0 && newest > 0 ? shortAge(newest, now: now) : '';
-  return 'Done · $counts${age.isEmpty ? '' : ' · newest ${age == 'now' ? 'just now' : '$age ago'}'}';
+  return 'Done · $counts${age.isEmpty ? '' : ' · newest ${age == 'now' ? 'just now' : '$age ago'}'}$tail';
 }
 
 /// [line] shortened to fit the top bar, e.g. "Checking for newer posts: 246 of 319 · ~4 min left" →
