@@ -1,4 +1,5 @@
 import 'following.dart';
+import 'page_check.dart';
 import 'pace_log.dart';
 import 'perf_log.dart';
 import 'tile_image.dart';
@@ -390,7 +391,15 @@ class _GalleryScreenState extends State<GalleryScreen> {
     if (entries.isEmpty) {
       await _more();
     } else {
-      _refreshTop();
+      // Following read this page's newest posts a moment ago (they were copied in above): no need to ask again.
+      // Pull down still checks.
+      final fol = await Following.checkedRecently(src);
+      if (!mounted || src != effectiveSource()) return;
+      if (fol != null) {
+        _status?.showNote('Up to date from Following · checked ${agoText(fol.millisecondsSinceEpoch)} · pull down to check now');
+      } else {
+        _refreshTop();
+      }
     }
   }
 

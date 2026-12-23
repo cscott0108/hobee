@@ -156,10 +156,10 @@ class Db {
 
   /// Posts saved in any Following list by [author] (and in [sub], when given), or in subreddit [sub]; each
   /// post once, newest first. Empty until [channelsReady].
-  static Future<List<Post>> followedChannel({String? author, String? sub}) async {
+  static Future<List<Post>> followedChannel({String? author, String? sub, int? after}) async {
     if (!channelsReady || (author == null && sub == null)) return const [];
-    final w = <String>["source LIKE 'fol:%'"];
-    final args = <Object?>[];
+    final w = <String>["source LIKE 'fol:%'", if (after != null) 'created>?'];
+    final args = <Object?>[?after];
     if (author != null) { w.insert(0, 'author=?'); args.insert(0, author.toLowerCase()); }
     if (sub != null) { w.insert(author == null ? 0 : 1, 'sub=?'); args.insert(author == null ? 0 : 1, sub.toLowerCase()); }
     return _loadChunked(w.join(' AND '), args, onePerId: true);
