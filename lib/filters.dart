@@ -1,7 +1,7 @@
 import 'load_status_bar.dart';
 import 'dedupe.dart';
 import 'masonry.dart';
-import 'package:flutter/foundation.dart' show compute, visibleForTesting;
+import 'package:flutter/foundation.dart' show compute, setEquals, visibleForTesting;
 import 'relevance.dart';
 import 'viewed.dart';
 import 'dart:async';
@@ -46,8 +46,37 @@ const mediaFilterIcons = {
   MediaFilter.documents: Icons.description_outlined,
 };
 
-/// Filters whose posts have no media (they show in Card / Compact, not the grid).
-bool get textish => const {MediaFilter.text, MediaFilter.links, MediaFilter.documents}.contains(mediaFilter.value);
+/// Which post types show. [only]: just these (empty: everything with media). [hide]: never these. A type is in at
+/// most one of the two; [MediaFilter.all] is in neither.
+@immutable
+class TypeFilter {
+  final Set<MediaFilter> only, hide;
+  const TypeFilter({this.only = const {}, this.hide = const {}});
+  factory TypeFilter.just(MediaFilter f) => f == MediaFilter.all ? const TypeFilter() : TypeFilter(only: {f});
+
+  bool get isAll => only.isEmpty && hide.isEmpty;
+
+  /// The filter after a tap on [f]'s chip: off, then only this type, then hidden, then off again. All clears.
+  TypeFilter tap(MediaFilter f) {
+    if (f == MediaFilter.all) return const TypeFilter();
+    if (only.contains(f)) return TypeFilter(only: {...only}..remove(f), hide: {...hide, f});
+    if (hide.contains(f)) return TypeFilter(only: only, hide: {...hide}..remove(f));
+    return TypeFilter(only: {...only, f}, hide: hide);
+  }
+
+  bool matches(Post p) =>
+      (only.isEmpty ? kindMatches(p, MediaFilter.all) : only.any((f) => kindMatches(p, f))) && !hide.any((f) => kindMatches(p, f));
+
+  @override
+  bool operator ==(Object other) => other is TypeFilter && setEquals(only, other.only) && setEquals(hide, other.hide);
+  @override
+  int get hashCode => Object.hash(Object.hashAllUnordered(only), Object.hashAllUnordered(hide));
+}
+
+/// Only types whose posts have no media are asked for (they show in Card / Compact, not the grid).
+bool get textish =>
+    mediaFilter.value.only.isNotEmpty &&
+    mediaFilter.value.only.every(const {MediaFilter.text, MediaFilter.links, MediaFilter.documents}.contains);
 
 /// Live / Archive / Removed (Deep Search). Empty = any.
 final statusFilter = ValueNotifier<Set<PostStatus>>({});
@@ -58,7 +87,7 @@ final chipCounts = ValueNotifier<Map<Object, int>>({});
 const sorts = ['best', 'hot', 'new', 'top', 'rising', 'controversial'];
 const sortTimes = ['hour', 'day', 'week', 'month', 'year', 'all'];
 
-final mediaFilter = ValueNotifier<MediaFilter>(MediaFilter.all);
+final mediaFilter = ValueNotifier<TypeFilter>(const TypeFilter());
 final subSort = ValueNotifier<String>('new'); // e.g. "new", "top:week"
 final dateRange = ValueNotifier<DateTimeRange?>(null);
 final searchQuery = ValueNotifier<String>('');
@@ -265,7 +294,8 @@ String _scopeOf(String src) => src.startsWith('deep:') ? 'deep' : 'main';
 void _saveScope(SharedPreferences sp, String scope) {
   final r = dateRange.value;
   sp.setString('filters.$scope', jsonEncode({
-    'm': mediaFilter.value.index,
+    'only': [for (final f in mediaFilter.value.only) f.index],
+    'hide': [for (final f in mediaFilter.value.hide) f.index],
     'q': searchQuery.value,
     'st': [for (final x in statusFilter.value) x.index],
     if (r != null) 'd': [r.start.millisecondsSinceEpoch, r.end.millisecondsSinceEpoch],
@@ -274,15 +304,23 @@ void _saveScope(SharedPreferences sp, String scope) {
 
 void _loadScope(SharedPreferences sp, String scope, {bool dates = false}) {
   // Saved filters are untrusted: any bad value resets that scope instead of crashing (the app must always open).
-  MediaFilter m = MediaFilter.all;
+  var m = const TypeFilter();
   String q = '';
   Set<PostStatus> st = {};
   DateTimeRange? r;
   try {
     final raw = jsonDecode(sp.getString('filters.$scope') ?? '{}');
     final j = raw is Map ? raw : const {};
-    final mi = j['m'] is int ? j['m'] as int : (scope == 'main' ? sp.getInt('mediaFilter') ?? 0 : 0);
-    m = MediaFilter.values[mi.clamp(0, MediaFilter.values.length - 1)];
+    if (j['only'] is List || j['hide'] is List) {
+      Set<MediaFilter> types(Object? l) =>
+          {for (final i in (l is List ? l : const [])) if (i is int && i > 0 && i < MediaFilter.values.length) MediaFilter.values[i]};
+      final only = types(j['only']);
+      m = TypeFilter(only: only, hide: types(j['hide']).difference(only));
+    } else {
+      // Saved before types could be combined or hidden: one type.
+      final mi = j['m'] is int ? j['m'] as int : (scope == 'main' ? sp.getInt('mediaFilter') ?? 0 : 0);
+      m = TypeFilter.just(MediaFilter.values[mi.clamp(0, MediaFilter.values.length - 1)]);
+    }
     q = j['q'] is String ? j['q'] as String : '';
     st = {for (final i in (j['st'] is List ? j['st'] as List : const [])) if (i is int) PostStatus.values[i.clamp(0, PostStatus.values.length - 1)]};
     final d = j['d'];
@@ -307,19 +345,19 @@ Future<void> resetSearchState() async {
   }
   restoringFilters = false;
   relevanceSort.value = false;
-  mediaFilter.value = MediaFilter.all;
+  mediaFilter.value = const TypeFilter();
   searchQuery.value = '';
   statusFilter.value = {};
   dateRange.value = null;
 }
 
-bool get anyFilter => mediaFilter.value != MediaFilter.all || searchQuery.value.isNotEmpty || statusFilter.value.isNotEmpty || dateRange.value != null;
+bool get anyFilter => !mediaFilter.value.isAll || searchQuery.value.isNotEmpty || statusFilter.value.isNotEmpty || dateRange.value != null;
 
 /// True while filters are being put back after a profile; listeners must not refetch.
 bool restoringFilters = false;
 
 void clearFilters() {
-  mediaFilter.value = MediaFilter.all;
+  mediaFilter.value = const TypeFilter();
   searchQuery.value = '';
   statusFilter.value = {};
   dateRange.value = null;
@@ -441,7 +479,7 @@ bool hasStatus(String source) => isDeep(source) || isSubSearch(source);
 bool _statusOk(Post p, bool deep) => !deep || statusFilter.value.isEmpty || statusFilter.value.contains(statusOf(p));
 
 bool matches(Post p) {
-  if (!kindMatches(p, mediaFilter.value)) return false;
+  if (!mediaFilter.value.matches(p)) return false;
   if (!_statusOk(p, hasStatus(currentSource.value))) return false;
   if (removedHidden(p)) return false;
   return baseMatches(p);
@@ -469,17 +507,18 @@ List<Post> filterAndCount(List<Post> all) {
     if (hits != null && !hits.containsKey(p.id)) continue;
     if (!baseMatches(p, text: hits == null, typos: typos)) continue;
     if (removedHidden(p)) {
-      if (deep && kindMatches(p, mf)) c[PostStatus.removed] = (c[PostStatus.removed] ?? 0) + 1; // the chip still shows how many
+      if (deep && mf.matches(p)) c[PostStatus.removed] = (c[PostStatus.removed] ?? 0) + 1; // the chip still shows how many
       continue;
     }
     final st = _statusOk(p, deep);
-    if (st && kindMatches(p, mf)) out.add(p);
+    final typeOk = mf.matches(p);
+    if (st && typeOk) out.add(p);
     if (st) {
       for (final f in MediaFilter.values) {
         if (kindMatches(p, f)) c[f] = (c[f] ?? 0) + 1;
       }
     }
-    if (deep && kindMatches(p, mediaFilter.value)) {
+    if (deep && typeOk) {
       final s = statusOf(p);
       c[s] = (c[s] ?? 0) + 1;
     }
@@ -674,14 +713,7 @@ class FilterBar extends StatelessWidget {
                 for (final f in MediaFilter.values)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(lbl(mediaFilterLabels[f]!, f)),
-                      avatar: Icon(mediaFilterIcons[f], size: 16),
-                      showCheckmark: false,
-                      visualDensity: VisualDensity.compact,
-                      selected: mediaFilter.value == f,
-                      onSelected: (_) => mediaFilter.value = f,
-                    ),
+                    child: TypeChip(f, label: lbl(mediaFilterLabels[f]!, f)),
                   ),
                 if (deep) ...[
                   const SizedBox(width: 6),
@@ -701,6 +733,44 @@ class FilterBar extends StatelessWidget {
           ),
         ]);
       },
+    );
+  }
+}
+
+/// A post type's chip: tap for only this type (green, a check), again to hide it (red, crossed out), again for off.
+class TypeChip extends StatelessWidget {
+  final MediaFilter type;
+  final String label;
+  const TypeChip(this.type, {super.key, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = cs.brightness == Brightness.dark;
+    final v = mediaFilter.value;
+    final all = type == MediaFilter.all;
+    final on = v.only.contains(type), off = v.hide.contains(type);
+    final (Color? bg, Color fg) = on
+        ? (dark ? const Color(0xFF1B5E20) : const Color(0xFFC8E6C9), dark ? Colors.white : const Color(0xFF0B3D0F))
+        : off
+            ? (cs.errorContainer, cs.onErrorContainer)
+            : all && v.isAll
+                ? (cs.secondaryContainer, cs.onSecondaryContainer)
+                : (null, cs.onSurface);
+    return ActionChip(
+      key: Key('type-${type.name}'),
+      avatar: Icon(on ? Icons.check : (off ? Icons.block : mediaFilterIcons[type]), size: 16, color: fg),
+      label: Text(label, style: TextStyle(color: fg, decoration: off ? TextDecoration.lineThrough : null, decorationColor: fg)),
+      backgroundColor: bg,
+      visualDensity: VisualDensity.compact,
+      tooltip: all
+          ? 'Every type with media'
+          : on
+              ? 'Showing only this type. Tap to hide it'
+              : off
+                  ? 'Hidden. Tap to turn off'
+                  : 'Tap to show only this type, twice to hide it',
+      onPressed: () => mediaFilter.value = v.tap(type),
     );
   }
 }
@@ -820,8 +890,14 @@ Future<void> showFilterSheet(BuildContext context) => _sheet(context, (ctx) => L
         return Column(children: [
           Padding(padding: const EdgeInsets.only(bottom: 12), child: Text('Filter Posts', style: Theme.of(ctx).textTheme.titleMedium)),
           for (final f in MediaFilter.values)
-            _row(ctx, mediaFilterIcons[f]!, mediaFilterLabels[f]!, () => mediaFilter.value = f,
-                trailing: mediaFilter.value == f ? Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary) : null),
+            _row(ctx, mediaFilterIcons[f]!, mediaFilterLabels[f]!, () => mediaFilter.value = mediaFilter.value.tap(f),
+                trailing: f == MediaFilter.all
+                    ? (mediaFilter.value.isAll ? Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary) : null)
+                    : mediaFilter.value.only.contains(f)
+                        ? const Icon(Icons.check_circle, color: Colors.green, semanticLabel: 'Only these')
+                        : mediaFilter.value.hide.contains(f)
+                            ? Icon(Icons.block, color: Theme.of(ctx).colorScheme.error, semanticLabel: 'Hidden')
+                            : null),
           const Divider(),
           _row(ctx, Icons.filter_none, 'Hide duplicates', () => dupesNotifier.value = !dupesNotifier.value,
               trailing: Switch(value: dupesOn, onChanged: (v) => dupesNotifier.value = v)),

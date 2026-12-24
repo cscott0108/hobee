@@ -236,7 +236,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 all: _all, bulk: false, done: done, bulkPages: 0, oldest: '', error: error,
                 onRetry: () async { await Api.fetchMore(effectiveSource(), fromStart: true).catchError((e) { error = '$e'; return 0; }); await _load(); },
                 onFetchAll: _more, onCancel: () {},
-                onShowText: () => mediaFilter.value = MediaFilter.text,
+                onShowText: () => mediaFilter.value = TypeFilter.just(MediaFilter.text),
               ),
               ]);
             }

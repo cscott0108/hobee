@@ -39,7 +39,7 @@ bool canOpenSub(String s) => validSub.hasMatch(s);
 
 bool canOpenAuthor(String n) => validName.hasMatch(n) && n != '[deleted]' && n.toLowerCase() != 'automoderator';
 
-({MediaFilter m, DateTimeRange? d, String q, Set<dynamic> st})? _snap;
+({TypeFilter m, DateTimeRange? d, String q, Set<dynamic> st})? _snap;
 
 /// Wire the save/restore of post filters around a profile opened from subreddit results.
 void initSubNav() {

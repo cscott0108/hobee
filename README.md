@@ -77,6 +77,7 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
 - Pinch to zoom videos, multi-picture posts shown as one framed block, how long ago each post went up.
 - **Search tab works without logging in**, and Reddit links can be shared to Hobees or pasted into Open link.
 - **Search in Following and on pages** ranks title matches first and also matches usernames, so searching a name finds that user's posts.
+- **Type filter** (Images, Videos, Galleries, Text, Links, Docs): tap a type to show only it (green), tap again to hide it (red), once more for off. Types combine, so you can hide just videos and keep pictures and galleries, or show images and galleries together. A single GIF counts as a video.
 - **"Collapse duplicates"** works on user and subreddit pages and in Following. While a big page's pictures are being checked, the grid regroups every few seconds, never while you're scrolling.
 
 ### Settings and troubleshooting
