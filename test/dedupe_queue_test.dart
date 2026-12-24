@@ -31,4 +31,21 @@ void main() {
     hold.complete(http.Response('no', 404));
     Dedupe.client = http.Client.new;
   });
+
+  test('a big hash queue regroups the grid less often, and the last picture regroups at once', () async {
+    expect(Dedupe.regroupEvery(5), const Duration(seconds: 2));
+    expect(Dedupe.regroupEvery(500), const Duration(seconds: 8), reason: 'a whole-feed redraw every 2 s made scrolling stutter');
+    Dedupe.dropQueued();
+    Dedupe.client = () => MockClient((_) async => http.Response('no', 404));
+    var bumps = 0;
+    void count() => bumps++;
+    Dedupe.version.addListener(count);
+    Dedupe.collapse([_post('last1'), _post('last2')]);
+    for (var i = 0; i < 50 && bumps == 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(bumps, greaterThan(0), reason: "the queue's end doesn't wait for the timer");
+    Dedupe.version.removeListener(count);
+    Dedupe.client = http.Client.new;
+  });
 }

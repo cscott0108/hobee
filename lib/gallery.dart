@@ -222,7 +222,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   // 'Hide gone images' as it was when you scrolled away (tiles found gone meanwhile leave at the top).
   Set<String>? _goneSnap;
   bool _goneHeld = false;
-  /// More than half a screen down: the pill shows and background changes wait.
+  /// Off the very top ([atTop]): the pill shows and background changes wait.
   bool _away = false;
   bool _isAway() => _away;
   Follow? _searched; // the followed channel this search named, being checked for new posts
@@ -305,6 +305,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     Following.version.removeListener(_followingSaved);
     followingKind.removeListener(_rebuildSoon);
     _folT?.cancel();
+    _dupT?.cancel();
     _rebuildT?.cancel();
     MediaCheck.gone.removeListener(_goneChanged);
     pageSaved.removeListener(_pageSaved);
@@ -453,7 +454,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       final n0 = all.length;
       final all0 = all;
       all = [for (final p in all) if (keep.contains(p.id) || p.created < _keepOldest) p];
-      if (n0 != all.length) _waiting = max(_waiting, newAtTop(all0, _keepNewest));
+      if (n0 != all.length) _waiting = max(_waiting, heldCount(all0, keep, _keepOldest));
     }
     _matchKey = key;
     _all = all;
@@ -537,10 +538,26 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   /// Duplicate grouping changed: refilter, keeping the tile you're looking at in place.
+  /// New picture hashes can regroup the grid; while you scroll that waits until the grid stops, so the tiles
+  /// don't shift under your finger.
   void _dedupeChanged() {
+    if (_scrolling) {
+      _dupT ??= Timer.periodic(const Duration(milliseconds: 400), (t) {
+        if (!mounted) return t.cancel();
+        if (_scrolling) return;
+        t.cancel();
+        _dupT = null;
+        _anchor = true;
+        _rebuildSoon();
+      });
+      return;
+    }
     _anchor = true;
     _rebuildSoon();
   }
+
+  Timer? _dupT;
+  bool get _scrolling => sc.hasClients && sc.position.isScrollingNotifier.value;
 
   void _hold() {
     if (_keep != null || _all.isEmpty) return;
@@ -552,8 +569,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   Future<void> _countWaiting() async {
     final src = effectiveSource();
-    final w = await Db.countNewer(src, _keepNewest);
-    final nw = w > 0 ? await Db.newest(src) : 0;
+    final keep = _keep;
+    if (keep == null) return;
+    // Every post held back counts, also those filling a gap below the newest one shown (they go in near the top).
+    final w = max(0, await Db.countSince(src, _keepOldest) - keep.length);
+    // "· newest 2h" only when the newest waiting post is newer than the top one shown.
+    final top = w > 0 ? await Db.newest(src) : 0;
+    final nw = top > _keepNewest ? top : 0;
     if (!mounted || src != effectiveSource() || _keep == null) return;
     if (w != _waiting || nw != _waitingNewest) {
       setState(() {
@@ -563,16 +585,16 @@ class _GalleryScreenState extends State<GalleryScreen> {
     }
   }
 
-  /// Scrolled more than half a screen down, or back: the pill and the holds follow. At the very top, whatever
-  /// waited goes in.
+  /// Off the very top, or back: the pill and the holds follow. At the very top, whatever waited goes in. (It used
+  /// to wait for half a screen: a little way down, new posts went in above you out of sight, with no count.)
   void _awayChanged() {
     if (!sc.hasClients) return;
-    final far = sc.offset > sc.position.viewportDimension / 2;
+    final far = sc.offset > atTop;
     if (far != _away) {
       setState(() => _away = far);
       if (far) _goneSnap = Set.of(MediaCheck.gone.value);
     }
-    if (sc.offset <= 40) _release();
+    if (sc.offset <= atTop) _release();
   }
 
   /// Back at the top: what the refresh saved, the tiles found gone and the posts moved to text go in now.
@@ -1061,6 +1083,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
                               // A video first tries a frame and a check of the video itself (onDead).
                               onRefused: e.index == 0 && e.item.type == MediaType.image ? () => RemovedMedia.refused(e.post) : null,
                               onDead: e.index == 0 ? (code) => RemovedMedia.dead(e.post, code) : null,
+                              // A gallery's pictures show together, not one by one.
+                              together: e.post.media.length > 1 ? e.post.id : null,
                             ),
                           // Bottom left: where the post came from (mixed feeds only), then the author or archive status.
                           // In a framed block the header names the user and subreddit once for all its pictures.
@@ -1145,7 +1169,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
 /// Posts in [loaded] newer than [newest] (epoch seconds): what the "new posts" pill counts.
 @visibleForTesting
-int newAtTop(Iterable<Post> loaded, int newest) => loaded.where((p) => p.created > newest).length;
+/// How far down (px) still counts as the top: new posts go straight in there; further down they wait.
+const atTop = 40.0;
+
+/// Posts held back while you're scrolled down: not among the [keep] shown, and not older than the oldest shown
+/// ([oldest]; older ones join at the bottom). Includes posts filling a gap below the newest one shown.
+int heldCount(Iterable<Post> loaded, Set<String> keep, int oldest) =>
+    loaded.where((p) => !keep.contains(p.id) && p.created >= oldest).length;
 
 /// "3 new posts · newest 2h": how many wait at the top, and how fresh the newest is (the archive runs hours behind).
 @visibleForTesting
