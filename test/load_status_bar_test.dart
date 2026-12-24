@@ -9,6 +9,7 @@ import 'package:hobee/following.dart';
 import 'package:hobee/gallery.dart';
 import 'package:hobee/load_status_bar.dart';
 import 'package:hobee/models.dart';
+import 'package:hobee/page_check.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -111,6 +112,39 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     expect(st.shown, isFalse);
     expect(st.extent, 0, reason: 'slides back up a moment after the load ends');
+  });
+
+  testWidgets('a bar that stays up keeps its time moving: "just now" becomes "9m ago"', (t) async {
+    const fol = 'fol:77';
+    final t0 = DateTime(2026, 12, 24, 12);
+    var now = t0;
+    LoadStatus.ageEvery = const Duration(milliseconds: 20);
+    LoadStatus.clock = () => now;
+    addTearDown(() {
+      LoadStatus.ageEvery = const Duration(seconds: 30);
+      LoadStatus.clock = DateTime.now;
+      FollowingRefresher.active.value = null;
+      followingStatus.value = null;
+    });
+    await t.runAsync(() => PageCheck.success(fol, now: t0));
+    final st = LoadStatus(fol);
+    addTearDown(st.dispose);
+    await t.runAsync(() async {
+      followingStatus.value = 'Arctic Shift is off (Settings) · checked your top 30 and 40 more through your Redlib';
+      FollowingRefresher.active.value = fol;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      FollowingRefresher.active.value = null;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    expect(st.shown, isTrue, reason: 'it stays up while the archive is off');
+    expect(st.text, endsWith('last success just now'));
+
+    var redraws = 0;
+    st.addListener(() => redraws++);
+    now = t0.add(const Duration(minutes: 9));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    expect(redraws, greaterThan(0), reason: 'nothing was checked, the bar redraws by itself');
+    expect(st.text, endsWith('last success 9m ago'));
   });
 
   testWidgets('the bar sits between the title row and the search row', (t) async {
