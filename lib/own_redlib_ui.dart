@@ -140,7 +140,7 @@ class OwnRedlibTiles extends StatelessWidget {
                 secondary: const Icon(Icons.speed),
                 title: const Text('Fast catch-up (3 s)'),
                 subtitle: Text(on
-                    ? 'On: 3 s between requests while your pages catch up and for Catch up once, 10 s once they have. Turns itself off '
+                    ? 'On: 3 s between requests while your pages catch up and for Catch up once, 10 s once they have (5 s in the background). Turns itself off '
                         'if Reddit rate-limits your Redlib.'
                     : 'Off: 10 s between requests. Faster puts your Redlib server and home IP at risk.'),
                 value: on,
@@ -173,7 +173,7 @@ class OwnRedlibTiles extends StatelessWidget {
       'rate-limit or block your home address. That stops your Redlib (Hobees then has only the archive), and '
       'can affect Reddit for everything on your home network.\n\n'
       'To keep the risk down, Hobees:\n'
-      '• uses 3 s only while your pages are catching up, and goes back to 10 s once they have;\n'
+      '• uses 3 s only while your pages are catching up, and goes back to 10 s once they have (5 s in background checks, which have only 8 minutes);\n'
       '• at the first rate limit (HTTP 429), waits a minute, goes back to 10 s and turns this off;\n'
       '• stops at once when the SecuRDP link is down.';
 

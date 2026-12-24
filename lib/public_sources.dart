@@ -56,7 +56,8 @@ class RedlibConfig {
   /// Your own instance: which pages the mirror pass keeps fresh (Settings → Redlib → Keep fresh).
   static final keepFresh = ValueNotifier<KeepFresh>(KeepFresh.rotation);
 
-  /// Your own instance: 3 s between mirror requests while your pages catch up, instead of 10 s. Off by default;
+  /// Your own instance: 3 s between mirror requests while your pages catch up, instead of 10 s (then 5 s in
+  /// background runs, so their 8 minutes fit every page). Off by default;
   /// turns itself off at the first rate limit (HTTP 429).
   static final fastCatchUp = ValueNotifier<bool>(false);
 

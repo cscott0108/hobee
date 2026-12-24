@@ -908,6 +908,42 @@ void main() {
       expect(RedlibConfig.fastCatchUp.value, isTrue);
     });
 
+    test('background runs go at 5 s once caught up when Fast catch-up is on, so their 8 minutes fit every page', () async {
+      Following.mirrorGap = const Duration(milliseconds: 2); // 5 s; your own instance's normal pace: 4 ms (10 s)
+      Following.mirrorFastGap = const Duration(milliseconds: 1);
+      Following.mirrorSlow = Duration.zero;
+      addTearDown(() {
+        PaceLog.inBackgroundTask = false;
+        Following.mirrorFastGap = const Duration(seconds: 3);
+        RedlibConfig.preferred.value = RedlibConfig.defaults.first;
+        RedlibConfig.fastCatchUp.value = false;
+      });
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      RedlibConfig.preferred.value = 'http://127.0.0.1:8081';
+      Following.mirrorPage = (f, after) async => PublicPage([], null, 'red.example');
+      Future<String> pass(int h, {required bool bg, required bool fastOn}) async {
+        PaceLog.inBackgroundTask = bg;
+        RedlibConfig.fastCatchUp.value = fastOn;
+        await Db.setCursor('mirror_caught|$src', '1');
+        await Following.mirrorTop(src, now: t0.add(Duration(hours: h)));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        return (await PaceLog.all()).lastWhere((e) => e.kind == 'mirror').note;
+      }
+
+      expect(await pass(0, bg: true, fastOn: true), contains('gap_ms=2;'));
+      expect(await pass(1, bg: false, fastOn: true), contains('gap_ms=4;'), reason: 'the open app keeps the normal pace');
+      expect(await pass(2, bg: true, fastOn: false), contains('gap_ms=4;'), reason: 'Fast catch-up off means 10 s everywhere');
+
+      // A rate limit in the background turns Fast catch-up off there too.
+      var calls = 0;
+      Following.mirrorPage = (f, after) async {
+        if (calls++ == 0) throw PublicFail('all instances failed', '127.0.0.1: rate-limited (HTTP 429)');
+        return PublicPage([], null, 'red.example');
+      };
+      expect(await pass(3, bg: true, fastOn: true), contains('fast_off=true'));
+      expect(RedlibConfig.fastCatchUp.value, isFalse);
+    });
+
     test('a background run does the mirror pass too, and the 30-minute wait holds across runs', () async {
       Following.budget = 1;
       Following.mirrorGap = Duration.zero;
