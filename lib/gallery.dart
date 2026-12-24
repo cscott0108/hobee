@@ -222,7 +222,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   // 'Hide gone images' as it was when you scrolled away (tiles found gone meanwhile leave at the top).
   Set<String>? _goneSnap;
   bool _goneHeld = false;
-  /// More than half a screen down: the pill shows and background changes wait.
+  /// Off the very top ([atTop]): the pill shows and background changes wait.
   bool _away = false;
   bool _isAway() => _away;
   Follow? _searched; // the followed channel this search named, being checked for new posts
@@ -454,7 +454,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       final n0 = all.length;
       final all0 = all;
       all = [for (final p in all) if (keep.contains(p.id) || p.created < _keepOldest) p];
-      if (n0 != all.length) _waiting = max(_waiting, newAtTop(all0, _keepNewest));
+      if (n0 != all.length) _waiting = max(_waiting, heldCount(all0, keep, _keepOldest));
     }
     _matchKey = key;
     _all = all;
@@ -569,8 +569,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   Future<void> _countWaiting() async {
     final src = effectiveSource();
-    final w = await Db.countNewer(src, _keepNewest);
-    final nw = w > 0 ? await Db.newest(src) : 0;
+    final keep = _keep;
+    if (keep == null) return;
+    // Every post held back counts, also those filling a gap below the newest one shown (they go in near the top).
+    final w = max(0, await Db.countSince(src, _keepOldest) - keep.length);
+    // "· newest 2h" only when the newest waiting post is newer than the top one shown.
+    final top = w > 0 ? await Db.newest(src) : 0;
+    final nw = top > _keepNewest ? top : 0;
     if (!mounted || src != effectiveSource() || _keep == null) return;
     if (w != _waiting || nw != _waitingNewest) {
       setState(() {
@@ -580,16 +585,16 @@ class _GalleryScreenState extends State<GalleryScreen> {
     }
   }
 
-  /// Scrolled more than half a screen down, or back: the pill and the holds follow. At the very top, whatever
-  /// waited goes in.
+  /// Off the very top, or back: the pill and the holds follow. At the very top, whatever waited goes in. (It used
+  /// to wait for half a screen: a little way down, new posts went in above you out of sight, with no count.)
   void _awayChanged() {
     if (!sc.hasClients) return;
-    final far = sc.offset > sc.position.viewportDimension / 2;
+    final far = sc.offset > atTop;
     if (far != _away) {
       setState(() => _away = far);
       if (far) _goneSnap = Set.of(MediaCheck.gone.value);
     }
-    if (sc.offset <= 40) _release();
+    if (sc.offset <= atTop) _release();
   }
 
   /// Back at the top: what the refresh saved, the tiles found gone and the posts moved to text go in now.
@@ -1164,7 +1169,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
 /// Posts in [loaded] newer than [newest] (epoch seconds): what the "new posts" pill counts.
 @visibleForTesting
-int newAtTop(Iterable<Post> loaded, int newest) => loaded.where((p) => p.created > newest).length;
+/// How far down (px) still counts as the top: new posts go straight in there; further down they wait.
+const atTop = 40.0;
+
+/// Posts held back while you're scrolled down: not among the [keep] shown, and not older than the oldest shown
+/// ([oldest]; older ones join at the bottom). Includes posts filling a gap below the newest one shown.
+int heldCount(Iterable<Post> loaded, Set<String> keep, int oldest) =>
+    loaded.where((p) => !keep.contains(p.id) && p.created >= oldest).length;
 
 /// "3 new posts · newest 2h": how many wait at the top, and how fresh the newest is (the archive runs hours behind).
 @visibleForTesting

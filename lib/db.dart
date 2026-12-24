@@ -411,6 +411,12 @@ class Db {
     return Sqflite.firstIntValue(await d.rawQuery('SELECT COUNT(*) FROM posts WHERE source=? AND created>?', [source, created])) ?? 0;
   }
 
+  /// Posts of [source] from [created] (epoch seconds) on.
+  static Future<int> countSince(String source, int created) async {
+    final d = await db;
+    return Sqflite.firstIntValue(await d.rawQuery('SELECT COUNT(*) FROM posts WHERE source=? AND created>=?', [source, created])) ?? 0;
+  }
+
   /// The newest post's created_utc for [source] (seconds), or 0 when it has none.
   static Future<int> newest(String source) async {
     final d = await db;
