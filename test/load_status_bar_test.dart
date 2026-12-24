@@ -136,6 +136,8 @@ void main() {
       FollowingRefresher.active.value = null;
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(milliseconds: 300)); // let the slide-down finish
     expect(st.shown, isTrue, reason: 'it stays up while the archive is off');
     expect(st.text, endsWith('last success just now'));
 
