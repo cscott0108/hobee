@@ -1078,6 +1078,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
                               // A video first tries a frame and a check of the video itself (onDead).
                               onRefused: e.index == 0 && e.item.type == MediaType.image ? () => RemovedMedia.refused(e.post) : null,
                               onDead: e.index == 0 ? (code) => RemovedMedia.dead(e.post, code) : null,
+                              // A gallery's pictures show together, not one by one.
+                              together: e.post.media.length > 1 ? e.post.id : null,
                             ),
                           // Bottom left: where the post came from (mixed feeds only), then the author or archive status.
                           // In a framed block the header names the user and subreddit once for all its pictures.

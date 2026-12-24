@@ -14,7 +14,7 @@ void main() {
   Future<(List<String>, int)> run(WidgetTester t, Map<String, int?> status) async {
     final tried = <String>[];
     var gone = 0;
-    TileImage.image = (u, w, l, onError) => Builder(builder: (c) {
+    TileImage.image = (u, w, l, onError, _) => Builder(builder: (c) {
           tried.add(u);
           final code = status[u];
           if (code == null) return const ColoredBox(key: Key('shown'), color: Colors.green);
