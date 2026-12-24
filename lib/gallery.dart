@@ -305,6 +305,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     Following.version.removeListener(_followingSaved);
     followingKind.removeListener(_rebuildSoon);
     _folT?.cancel();
+    _dupT?.cancel();
     _rebuildT?.cancel();
     MediaCheck.gone.removeListener(_goneChanged);
     pageSaved.removeListener(_pageSaved);
@@ -537,10 +538,26 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   /// Duplicate grouping changed: refilter, keeping the tile you're looking at in place.
+  /// New picture hashes can regroup the grid; while you scroll that waits until the grid stops, so the tiles
+  /// don't shift under your finger.
   void _dedupeChanged() {
+    if (_scrolling) {
+      _dupT ??= Timer.periodic(const Duration(milliseconds: 400), (t) {
+        if (!mounted) return t.cancel();
+        if (_scrolling) return;
+        t.cancel();
+        _dupT = null;
+        _anchor = true;
+        _rebuildSoon();
+      });
+      return;
+    }
     _anchor = true;
     _rebuildSoon();
   }
+
+  Timer? _dupT;
+  bool get _scrolling => sc.hasClients && sc.position.isScrollingNotifier.value;
 
   void _hold() {
     if (_keep != null || _all.isEmpty) return;

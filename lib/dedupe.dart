@@ -463,6 +463,10 @@ class Dedupe {
     }
   }
 
+  /// How often new hashes regroup the grid while [waiting] pictures are still queued. Each regroup redraws the
+  /// whole feed: a big page used to do that every 2 s for minutes, and scrolling stuttered.
+  static Duration regroupEvery(int waiting) => Duration(seconds: waiting > 100 ? 8 : 2);
+
   static void _pump() {
     while (_running < 2 && _queue.isNotEmpty) { // 2 at a time: scrolling stays smooth while a big queue drains
       final u = _queue.removeAt(0);
@@ -473,10 +477,17 @@ class Dedupe {
       }).whenComplete(() {
         _running--;
         _pending.remove(u);
-        _bump ??= Timer(const Duration(milliseconds: 2000), () {
+        if (_queue.isEmpty && _running == 0) {
+          // The last one: regroup now.
+          _bump?.cancel();
           _bump = null;
           version.value++;
-        });
+        } else {
+          _bump ??= Timer(regroupEvery(_queue.length), () {
+            _bump = null;
+            version.value++;
+          });
+        }
         _pump();
       });
     }
