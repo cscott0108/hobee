@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hobee/filters.dart';
+import 'package:hobee/filters.dart' as filters show matches;
+import 'package:hobee/filters.dart' hide matches;
 import 'package:hobee/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,7 +37,7 @@ void main() {
     expect(shown(), ['pic', 'vid', 'gif', 'gal'], reason: 'All: everything with media');
     mediaFilter.value = const TypeFilter(hide: {MediaFilter.videos});
     expect(shown(), ['pic', 'gal']);
-    expect(all.where(matches).map((p) => p.id), ['pic', 'gal']);
+    expect(all.where(filters.matches).map((p) => p.id), ['pic', 'gal']);
     expect(chipCounts.value[MediaFilter.videos], 2, reason: 'the chip still says how many there are');
     expect(anyFilter, isTrue);
     mediaFilter.value = const TypeFilter(only: {MediaFilter.images, MediaFilter.galleries});
