@@ -31,11 +31,17 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
   @visibleForTesting
   static Duration every = const Duration(seconds: 2);
 
+  /// How often the times in an open bar ("last success 5m ago") are brought up to date. Test seam.
+  @visibleForTesting
+  static Duration ageEvery = const Duration(seconds: 30);
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
   late final AnimationController _anim =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 220))..addListener(notifyListeners);
   bool _busy = false, _shown = false, _disposed = false;
   int _top = 0, _count0 = 0, _newer = 0, _older = 0, _newest = 0;
-  Timer? _tick, _hide;
+  Timer? _tick, _hide, _age;
   CheckRecord _rec = const CheckRecord();
   String? _note;
 
@@ -106,7 +112,7 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
       ? _note!
       : loadStatusLine(
           following: _following, busy: _busy, followingLine: followingStatus.value, newer: _newer, older: _older, newest: _newest,
-          check: _rec);
+          check: _rec, now: clock());
 
   bool get _following => isFollowing(source);
   bool get _nowBusy =>
@@ -115,6 +121,9 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
   void _show(bool on) {
     if (_disposed || _shown == on) return;
     _shown = on;
+    // The bar can stay up for a long time (an update that stopped, the archive switched off): its times move on.
+    _age?.cancel();
+    _age = on ? Timer.periodic(ageEvery, (_) => notifyListeners()) : null;
     on ? _anim.forward() : _anim.reverse();
     notifyListeners();
   }
@@ -172,6 +181,7 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
     PageCheck.version.removeListener(_reread);
     _tick?.cancel();
     _hide?.cancel();
+    _age?.cancel();
     _anim.dispose();
     super.dispose();
   }

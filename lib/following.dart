@@ -769,7 +769,10 @@ class Following {
     final ownGap = mirrorGap * 2;
     // Catch up once is a full catch-up: always at the fast pace when Fast catch-up is on.
     var fast = RedlibConfig.own && RedlibConfig.fastCatchUp.value && (once || (await Db.cursor('mirror_caught|$source')).$1 != '1');
-    var gap = RedlibConfig.own ? (fast ? mirrorFastGap : ownGap) : mirrorGap, stopped = false, down = false;
+    // Caught up, in the background: a run has 8 minutes, and at the normal pace that is only about 45 of 70 pages, so
+    // the rotation fell behind. With Fast catch-up on it goes at a public instance's pace, which fits them.
+    final bgPace = RedlibConfig.own && RedlibConfig.fastCatchUp.value && !fast && bg;
+    var gap = RedlibConfig.own ? (fast ? mirrorFastGap : (bgPace ? mirrorGap : ownGap)) : mirrorGap, stopped = false, down = false;
     final gap0 = gap;
     var deep = false, fastOff = false; // a favourite needed more than one listing page; a 429 turned Fast catch-up off
     var why = ''; // the last failure, for the pace log (instance hosts and reasons only, no page names)
@@ -831,7 +834,7 @@ class Following {
             // Too many requests: wait, and ask more slowly from now on. Fast catch-up goes back to the normal
             // pace and turns itself off, so it doesn't happen again.
             slowed++;
-            if (fast) {
+            if (fast || (bgPace && !fastOff)) {
               fast = false;
               fastOff = true;
               gap = ownGap;

@@ -49,7 +49,7 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
   - **Use only my Redlib**: no fallback to public instances; the status bar says "Secure path not connected" when the link is down.
   - **Keep fresh**: Favourites, Rotation (default: about 40 more pages a pass, in turns through the whole list) or All pages.
   - **Catch up once**: the next pass checks every page right away, without the 30-minute wait.
-  - **Fast catch-up** (off by default): 3 s between pages instead of 10 s while catching up. It warns that it's harder on your server and home IP, and turns itself off at the first "too many requests".
+  - **Fast catch-up** (off by default): 3 s between pages instead of 10 s while catching up, and 5 s in background checks after that, so all of a pass's pages fit in the 8 minutes a check gets. It warns that it's harder on your server and home IP, and turns itself off at the first "too many requests".
   - **Pictures and videos through my Redlib** (off by default, explains the trade-offs).
 - The pass reads back until it meets the archive's posts, carries on where the last pass stopped, and shows how long it has left ("12 of 70 · ~5 min left").
 - **Background refresh** runs the Redlib pass too, but steps aside while the app's own pass is running so your server isn't asked twice.
