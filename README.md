@@ -36,7 +36,7 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
 - **Background refresh** (off by default): keeps one list of your choice up to date every few hours, only on trusted Wi-Fi.
 - **Status bar** while a page loads: what it's checking, how many newer and older posts it found, and how old the newest post is. When it's done it also says when the page last updated successfully and, if the check before failed, when that was (kept across restarts).
 - **Pages reuse what Following found**: opening a followed subreddit or user shows at once the posts Following has that the page doesn't yet, and if Following read that page in the last 15 minutes the page doesn't ask the servers again (pull down to check anyway).
-- **"N new posts" pill** that counts only posts newer than what you've seen.
+- **"N new posts" pill**: as soon as you're off the very top, new posts wait instead of moving the grid, and the pill counts every one waiting, also those filling a gap just below the newest post shown. Older history still joins at the bottom.
 - **Follow button** on subreddit and user pages, duplicate cleanup across lists, and Back that returns to the list you came from.
 - **"Archive is behind" notice**: when Arctic Shift has had no new posts for hours (measured on busy public subreddits), the feed says so, and Redlib fills the gap (below).
 
@@ -55,7 +55,7 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
 - **Background refresh** runs the Redlib pass too, but steps aside while the app's own pass is running so your server isn't asked twice.
 - If the Arctic Shift switch is off, Following skips the archive round and your Redlib takes over.
 - **User and subreddit pages** still get their newest posts through Redlib when Reddit is refusing live reads or the archive fails, and a subreddit refresh counts them ("+N newer").
-- **Galleries**: Redlib's listings carry only a gallery's first picture, so Hobees reads that post's own page once, when it comes on screen, and saves all its pictures into every copy of the post. Following, subreddit and user pages then show the whole gallery as one framed block.
+- **Galleries**: Redlib's listings carry only a gallery's first picture, so Hobees reads that post's own page once, when it comes on screen, and saves all its pictures into every copy of the post. Following, subreddit and user pages then show the whole gallery as one framed block, and its pictures appear together once they've loaded (a slow one holds the rest back for at most 2 seconds).
 - **Picture shapes**: Redlib gives no size for many pictures, so Hobees keeps the archive's size or measures the picture once it loads, so tiles keep their real shape instead of turning square.
 
 ### Private gallery
@@ -77,7 +77,7 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
 - Pinch to zoom videos, multi-picture posts shown as one framed block, how long ago each post went up.
 - **Search tab works without logging in**, and Reddit links can be shared to Hobees or pasted into Open link.
 - **Search in Following and on pages** ranks title matches first and also matches usernames, so searching a name finds that user's posts.
-- **"Collapse duplicates"** works on user and subreddit pages and in Following.
+- **"Collapse duplicates"** works on user and subreddit pages and in Following. While a big page's pictures are being checked, the grid regroups every few seconds, never while you're scrolling.
 
 ### Settings and troubleshooting
 - **Settings search**: a field pinned at the top filters settings by name and a few extra words (e.g. "brightness" finds Keep screen on).
