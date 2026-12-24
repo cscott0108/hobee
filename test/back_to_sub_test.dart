@@ -12,7 +12,8 @@ void main() {
     Viewed.hide.value = true; // the undo only matters when viewed users are hidden
     final range = DateTimeRange(start: DateTime(2024, 1, 1), end: DateTime(2024, 2, 1));
     dateRange.value = range;
-    mediaFilter.value = MediaFilter.values.last;
+    const types = TypeFilter(only: {MediaFilter.images}, hide: {MediaFilter.videos});
+    mediaFilter.value = types;
     deepSource.value = 'sr:pics';
     // Leaving to a profile: what openDeepSearch does for an sr source.
     deepReturn.value = deepSource.value;
@@ -31,7 +32,7 @@ void main() {
     expect(deepSource.value, 'sr:pics');
     expect(deepReturn.value, isNull);
     expect(dateRange.value, range);
-    expect(mediaFilter.value, MediaFilter.values.last);
+    expect(mediaFilter.value, types);
     expect(seeksAllowed, 0, reason: 'date window restore must not start a fetch');
     expect(find.text('Undo'), findsOneWidget);
     await t.pumpAndSettle(const Duration(milliseconds: 100));

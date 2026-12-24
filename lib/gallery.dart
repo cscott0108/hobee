@@ -996,7 +996,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   onFetchAll: _loadAll,
                   onCancel: () => setState(() => cancel = true),
                   bulkAdded: bulkAdded,
-                  onShowText: () { mediaFilter.value = MediaFilter.text; applyLayout(PostLayout.card); },
+                  onShowText: () { mediaFilter.value = TypeFilter.just(MediaFilter.text); applyLayout(PostLayout.card); },
                 ),
               ),
             if (_shortSearch || (_matchMore && _matchKey != null))
