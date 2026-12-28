@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/app_active.dart';
 import 'package:hobee/archive.dart' show ArchiveConfig, ArchiveProvider;
@@ -825,6 +826,75 @@ void main() {
       await Following.mirrorTop(src, now: t0); // a background run's whole pass
       PaceLog.inBackgroundTask = false;
       expect(await Following.mirrorStillWanted(src), isFalse);
+    });
+
+    test('opening the list again joins the running update; a pull-down or an edited list starts over', () async {
+      Following.mirrorGap = const Duration(milliseconds: 1);
+      ArchiveConfig.enabled.value = {};
+      var hold = Completer<void>();
+      addTearDown(() {
+        if (!hold.isCompleted) hold.complete();
+        ArchiveConfig.enabled.value = {ArchiveProvider.arcticShift};
+      });
+      final asked = <String>[];
+      Following.mirrorPage = (f, after) async {
+        asked.add(f.key);
+        if (asked.length > 1) await hold.future; // the second page is still loading
+        return PublicPage([], null, 'red.example');
+      };
+      Future<void> until(bool Function() ok) async {
+        for (var i = 0; i < 200 && !ok(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(ok(), isTrue);
+      }
+
+      FollowingRefresher.start(src, fromStart: true);
+      await until(() => asked.length == 2);
+      FollowingRefresher.start(src, fromStart: true); // back from another page
+      hold.complete();
+      await until(() => !FollowingRefresher.running(src));
+      expect(asked, hasLength(4));
+      expect(asked.toSet(), hasLength(4), reason: 'no page was asked twice');
+
+      // A pull-down asks every page again, and so does a list that was edited meanwhile.
+      asked.clear();
+      hold = Completer<void>();
+      Following.forceFull(src);
+      FollowingRefresher.start(src, fromStart: true);
+      await until(() => asked.length == 2);
+      await FollowStore.add(pid, parseFollowList('r/ee').follows);
+      FollowingRefresher.start(src, fromStart: true);
+      hold.complete();
+      await until(() => !FollowingRefresher.running(src));
+      expect(asked, contains('r/ee'));
+    });
+
+    test('the pass waits while a page you opened loads, then goes on from its place', () async {
+      Following.mirrorGap = Duration.zero;
+      final poll = PageLoad.poll;
+      PageLoad.poll = const Duration(milliseconds: 10);
+      addTearDown(() {
+        PageLoad.poll = poll;
+        PageLoad.reset();
+      });
+      final page = Completer<void>();
+      Future<void>? load;
+      final asked = <String>[];
+      Following.mirrorPage = (f, after) async {
+        asked.add(f.key);
+        if (asked.length == 2) load = PageLoad.run(() => page.future, source: 'deep:sample_user1'); // you open a page
+        return PublicPage([], null, 'red.example');
+      };
+      final pass = Following.mirrorTop(src, now: t0);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(asked, hasLength(2), reason: 'nothing is asked while the page loads');
+      page.complete();
+      await load;
+      PageLoad.reset(); // without the few seconds it waits for the page's next batch
+      await pass;
+      expect(asked, hasLength(4));
+      expect(asked.toSet(), hasLength(4), reason: 'it went on, no page twice');
     });
 
     test('a pass the app left unfinished is taken over at once, also right after a whole one', () async {
