@@ -801,7 +801,7 @@ void main() {
       expect((await PaceLog.all()).lastWhere((e) => e.kind == 'mirror').note, contains('yielded=left_app'));
 
       // Off screen it asks nothing at all.
-      await Following.mirrorTop(src, now: t0);
+      await Following.mirrorTop(src, now: t0, resume: true);
       expect(calls, 1);
 
       AppActive.set(true);
