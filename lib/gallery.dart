@@ -1,3 +1,4 @@
+import 'app_active.dart';
 import 'following.dart';
 import 'page_check.dart';
 import 'pace_log.dart';
@@ -513,8 +514,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
   bool _square = !originalShapeGrid.value;
   Timer? _folT;
   /// The Following refresher saved posts: reload from the database (at most every 1.5 s), keeping the view in place.
+  final _folScreen = WhenOnScreen();
   void _followingSaved() {
-    if (!isFollowing(effectiveSource())) return;
+    if (!mounted || !isFollowing(effectiveSource())) return;
+    if (!_folScreen.run(_followingSaved)) return; // nobody sees the grid: reload it once, on return
     if (_matchKey != null) {
       // Searching a big feed: don't re-read under the results; offer to update instead.
       if (!_newWhileSearching && mounted) setState(() => _newWhileSearching = true);
@@ -526,6 +529,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     _folT ??= Timer(Duration(milliseconds: _needAll ? 20000 : (_windowed ? 4000 : 1500)), () {
       _folT = null;
       if (!mounted || !isFollowing(effectiveSource())) return;
+      if (!_folScreen.run(_followingSaved)) return; // left while this waited
       if (_dbLoading) return _followingSaved(); // a chunk is loading: reload after it, not over it
       if (_away) {
         _hold();

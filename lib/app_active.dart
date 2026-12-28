@@ -61,6 +61,25 @@ class AppActive {
   }
 }
 
+/// Runs a page's refresh for new saved posts only while Hobees is on screen: any number of [run]s in the background
+/// become one when it's back.
+class WhenOnScreen {
+  bool _waiting = false;
+
+  /// True: on screen, carry on now. False: [again] is called once Hobees is back.
+  bool run(void Function() again) {
+    if (AppActive.on.value) return true;
+    if (!_waiting) {
+      _waiting = true;
+      AppActive.wait().then((_) {
+        _waiting = false;
+        again();
+      });
+    }
+    return false;
+  }
+}
+
 /// A user or subreddit page loading: the Following round waits until it's done (and a few seconds more, as a
 /// page often asks for its next batch right away), so the page gets the archive's whole allowance.
 class PageLoad {

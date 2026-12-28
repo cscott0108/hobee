@@ -716,7 +716,27 @@ class Following {
     return t != null && DateTime.now().millisecondsSinceEpoch - t < appPassFresh.inMilliseconds;
   }
 
-  static Future<int> mirrorTop(String source, {DateTime? now, DateTime? until, Future<bool> Function()? keepGoing}) async {
+  /// The app's last Redlib pass stopped because Hobees left the screen: [mirrorStillWanted] says whether to go on.
+  static bool leftMidPass = false;
+  static String? _leftAt; // the last whole pass's time then
+  static final _passDone = <String>{}; // the pages it had read, so going on doesn't ask for them again
+
+  /// Back on screen after [leftMidPass]: false when a background run has done a whole pass meanwhile.
+  static Future<bool> mirrorStillWanted(String source) async {
+    // A background run stops by itself once Hobees is open: let it, so its place is saved.
+    final sp = await SharedPreferences.getInstance();
+    for (var i = 0; i < 20; i++) {
+      await sp.reload();
+      if (sp.getInt(BackgroundRefresh.runningKey) == null) break;
+      await Future<void>.delayed(leftPoll);
+    }
+    return (await Db.cursor('mirror_at|$source')).$1 == _leftAt;
+  }
+  @visibleForTesting
+  static Duration leftPoll = const Duration(seconds: 1);
+
+  /// [resume]: goes on with a pass that [leftMidPass] cut short, without the pages it had read.
+  static Future<int> mirrorTop(String source, {DateTime? now, DateTime? until, Future<bool> Function()? keepGoing, bool resume = false}) async {
     final pid = followingProfile(source);
     if (pid == null) return 0;
     final outage = archiveDown.value;
@@ -733,6 +753,19 @@ class Following {
       // The app's pass is going through your Redlib right now: this run leaves those pages to it.
       PaceLog.marker('mirror', 'skipped=app_pass').ignore();
       return 0;
+    }
+    // Hobees leaving the screen ends the app's pass at once, also in the middle of a wait: Android closes an app that
+    // keeps working in the background. The background run started on leaving finds the pages free.
+    final left = Completer<void>();
+    void onLeave() {
+      if (AppActive.on.value || left.isCompleted) return;
+      left.complete();
+      _markAppPass(source, false).ignore();
+    }
+    if (!bg) {
+      leftMidPass = false;
+      AppActive.on.addListener(onLeave);
+      onLeave();
     }
     final started = now ?? DateTime.now();
     final before = (await Db.cursor('mirror_at|$source')).$1;
@@ -759,8 +792,10 @@ class Following {
       if (from != null) start = others.indexWhere((f) => f.key.compareTo(from) >= 0);
       if (start < 0) start = 0;
     }
-    final restCount = keep == KeepFresh.all ? others.length : (others.length < mirrorSlice ? others.length : mirrorSlice);
-    final pages = [...top, for (var k = 0; k < restCount; k++) others[(start + k) % others.length]];
+    if (!resume) _passDone.clear();
+    final restDone = _passDone.where((k) => !inTop.contains(k)).length;
+    final restCount = ((keep == KeepFresh.all || others.length < mirrorSlice ? others.length : mirrorSlice) - restDone).clamp(0, others.length);
+    final pages = [for (final f in top) if (!_passDone.contains(f.key)) f, for (var k = 0; k < restCount; k++) others[(start + k) % others.length]];
     String? nextKey; // the page the next pass starts the rotation at
     var added = 0, inRow = 0, i = 0, requests = 0, slowed = 0;
     final took = Stopwatch()..start(); // for the time-left estimate
@@ -790,9 +825,11 @@ class Following {
           return false;
         }
       } else {
+        if (left.isCompleted) return false;
         await _markAppPass(source, true);
       }
-      if (requests > 0) await Future<void>.delayed(gap);
+      if (requests > 0) await Future.any([Future<void>.delayed(gap), left.future]);
+      if (left.isCompleted) return false;
       requests++;
       return true;
     }
@@ -800,7 +837,7 @@ class Following {
     for (final f in pages) {
       if (inRow >= mirrorGiveUp || stopped || down) break;
       i++;
-      final rest = i > top.length;
+      final rest = !inTop.contains(f.key);
       // The archive has everything up to its newest post; below that the mirror isn't needed.
       final floor = (await _state(source, f)).newest ?? 0;
       var mark = await _mirrorMark(source, f);
@@ -882,9 +919,18 @@ class Following {
       if (top0 != null && bottom != null && bottomId != null) await _setMirrorMark(source, f, top0, bottom, bottomId);
       // A rotation page that was asked (even if it failed) is done; one cut off by a stop or a closed tunnel is
       // asked first next time.
+      if (!stopped && !down) _passDone.add(f.key);
       if (rest && !stopped && !down) nextKey = others[(others.indexOf(f) + 1) % others.length].key;
     }
-    if (!bg) await _markAppPass(source, false);
+    if (!bg) {
+      AppActive.on.removeListener(onLeave);
+      await _markAppPass(source, false);
+      if (stopped && left.isCompleted) {
+        leftMidPass = true;
+        _leftAt = before;
+        yielded = 'left_app';
+      }
+    }
     if (stopped) {
       // Cut short (Hobees opened, the background run's time ran out, a new refresh): not a whole pass, so the
       // next one doesn't wait [mirrorEvery] for it. The pages it read stay marked, so that one carries on.
@@ -1228,6 +1274,16 @@ class FollowingRefresher {
           if (gen == _gen && Following.takeMirrorTurn(source)) {
             // A new refresh (or leaving the list) cuts a long pass short; the next one carries on.
             await Following.mirrorTop(source, keepGoing: () async => gen == _gen);
+            while (Following.leftMidPass && gen == _gen) {
+              // Hobees left the screen: go on when it's back, unless a background run finished the job.
+              await AppActive.wait();
+              if (gen != _gen) break;
+              if (!await Following.mirrorStillWanted(source)) {
+                Following.version.value++; // show what it saved
+                break;
+              }
+              if (gen == _gen) await Following.mirrorTop(source, keepGoing: () async => gen == _gen, resume: true);
+            }
           }
           if (n < 0 || !Following.refreshing(source)) break;
         }
