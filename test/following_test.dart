@@ -870,6 +870,33 @@ void main() {
       expect(asked, contains('r/ee'));
     });
 
+    test('the pass waits while a page you opened loads, then goes on from its place', () async {
+      Following.mirrorGap = Duration.zero;
+      final poll = PageLoad.poll;
+      PageLoad.poll = const Duration(milliseconds: 10);
+      addTearDown(() {
+        PageLoad.poll = poll;
+        PageLoad.reset();
+      });
+      final page = Completer<void>();
+      Future<void>? load;
+      final asked = <String>[];
+      Following.mirrorPage = (f, after) async {
+        asked.add(f.key);
+        if (asked.length == 2) load = PageLoad.run(() => page.future, source: 'deep:sample_user1'); // you open a page
+        return PublicPage([], null, 'red.example');
+      };
+      final pass = Following.mirrorTop(src, now: t0);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(asked, hasLength(2), reason: 'nothing is asked while the page loads');
+      page.complete();
+      await load;
+      PageLoad.reset(); // without the few seconds it waits for the page's next batch
+      await pass;
+      expect(asked, hasLength(4));
+      expect(asked.toSet(), hasLength(4), reason: 'it went on, no page twice');
+    });
+
     test('a pass the app left unfinished is taken over at once, also right after a whole one', () async {
       Following.mirrorGap = Duration.zero;
       ArchiveConfig.enabled.value = {};

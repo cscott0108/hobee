@@ -838,6 +838,14 @@ class Following {
         await _markAppPass(source, true);
       }
       if (requests > 0) await Future.any([Future<void>.delayed(gap), left.future]);
+      if (!bg && !left.isCompleted && PageLoad.busy) {
+        // A user or subreddit page you opened loads first; then this pass goes on from here.
+        took.stop(); // the pause doesn't count in the time-left estimate
+        await Future.any([PageLoad.wait(), left.future]);
+        took.start();
+        if (keepGoing != null && !await keepGoing()) return false;
+        if (!left.isCompleted) await _markAppPass(source, true);
+      }
       if (left.isCompleted) return false;
       requests++;
       return true;
