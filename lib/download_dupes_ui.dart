@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'compare.dart';
 import 'download_dupes.dart';
 import 'models.dart';
 import 'saved.dart';
@@ -74,8 +75,26 @@ Future<void> openEarlier(BuildContext context, DupMatch d) async {
   );
 }
 
+/// Both at full size: this one's original against the earlier file (or its original on the web, or else its preview).
+Future<bool?> openCompare(BuildContext context, MediaItem m, DupMatch d, {String detail = '', bool decide = false}) {
+  final video = m.type == MediaType.video;
+  final a = CompareSide('This one',
+      full: video ? const [] : [m.full, m.url], previews: [?m.preview, m.thumb], detail: detail, animated: m.type == MediaType.gif, still: video);
+  final b = CompareSide('Earlier',
+      full: d.savedPath != null && !d.video ? [?d.image] : [?d.fullUrl], previews: [?d.image],
+      detail: [_from(d.author, d.subreddit, d.created), _where(d)].where((x) => x.isNotEmpty).join(' · '),
+      animated: (d.savedPath ?? d.fullUrl ?? '').toLowerCase().contains('.gif'), still: d.video);
+  return Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CompareScreen(a, b, decide: decide)));
+}
+
 /// One download that looks like an earlier one: both side by side. True = download anyway.
 Future<bool> confirmDuplicate(BuildContext context, MediaItem m, Post post, DupMatch d) async {
+  final from = _from(post.author, post.subreddit, post.created);
+  Future<void> compare(BuildContext c) async {
+    final r = await openCompare(c, m, d, detail: from, decide: true);
+    if (r != null && c.mounted) Navigator.pop(c, r); // decided there; Back returns to this window
+  }
+
   final r = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
@@ -86,13 +105,15 @@ Future<bool> confirmDuplicate(BuildContext context, MediaItem m, Post post, DupM
           Text(_strength(d), style: Theme.of(c).textTheme.bodyMedium),
           const SizedBox(height: 12),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: _Side('This one', _picture(m.thumb.isEmpty ? m.url : m.thumb), _from(post.author, post.subreddit, post.created), '')),
+            Expanded(
+                child: _Side('This one', GestureDetector(key: const Key('dup-this'), onTap: () => compare(c), child: _picture(m.thumb.isEmpty ? m.url : m.thumb)), from, '')),
             const SizedBox(width: 10),
-            Expanded(child: _Side('Earlier', _picture(d.image), _from(d.author, d.subreddit, d.created), _where(d))),
+            Expanded(child: _Side('Earlier', GestureDetector(key: const Key('dup-earlier'), onTap: () => compare(c), child: _picture(d.image)), _from(d.author, d.subreddit, d.created), _where(d))),
           ]),
         ]),
       ),
       actions: [
+        TextButton(key: const Key('dup-compare'), onPressed: () => compare(c), child: const Text('Compare full size')),
         TextButton(key: const Key('dup-open'), onPressed: () => openEarlier(c, d), child: const Text('Open earlier')),
         TextButton(key: const Key('dup-cancel'), onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
         FilledButton(key: const Key('dup-download'), onPressed: () => Navigator.pop(c, true), child: const Text('Download anyway')),
@@ -104,7 +125,7 @@ Future<bool> confirmDuplicate(BuildContext context, MediaItem m, Post post, DupM
 
 enum DupChoice { skip, all }
 
-/// Several downloads of which [dups] look like earlier ones: skip those, download all, or cancel (null).
+/// Several downloads of which [dups] look like earlier ones (tap one to compare it full size): skip those, download all, or cancel (null).
 Future<DupChoice?> confirmDuplicates(BuildContext context, List<(MediaItem, DupMatch)> dups, int total) => showDialog<DupChoice>(
       context: context,
       builder: (c) => AlertDialog(
@@ -119,7 +140,8 @@ Future<DupChoice?> confirmDuplicates(BuildContext context, List<(MediaItem, DupM
             itemBuilder: (_, i) {
               final (m, d) = dups[i];
               return InkWell(
-                onTap: () => openEarlier(c, d),
+                key: Key('dups-row-$i'),
+                onTap: () => openCompare(c, m, d),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(child: _Side('This one', _picture(m.thumb.isEmpty ? m.url : m.thumb, height: 110), '', '')),
                   const SizedBox(width: 8),

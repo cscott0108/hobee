@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hobee/app_active.dart';
 import 'package:hobee/archive.dart' show ArchiveConfig, ArchiveProvider;
 import 'package:hobee/archive_lag.dart';
 import 'package:hobee/background.dart';
@@ -776,6 +777,49 @@ void main() {
       asked.clear();
       await Following.mirrorTop(src, now: t0.add(const Duration(hours: 1)));
       expect(asked, hasLength(3));
+    });
+
+    test('leaving the screen ends the app\'s Redlib pass at once; it goes on afterwards unless a background run did it', () async {
+      Following.mirrorGap = const Duration(seconds: 30); // the wait it must not sit out
+      addTearDown(() => AppActive.set(true));
+      ArchiveLag.behind.value = const Duration(hours: 26);
+      var calls = 0;
+      Following.mirrorPage = (f, after) async {
+        calls++;
+        Future<void>.delayed(const Duration(milliseconds: 20), () => AppActive.set(false));
+        return PublicPage([], null, 'red.example');
+      };
+      final before = (await Db.cursor('mirror_at|$src')).$1;
+      final sw = Stopwatch()..start();
+      await Following.mirrorTop(src, now: t0);
+      expect(sw.elapsed, lessThan(const Duration(seconds: 10)));
+      expect(calls, 1);
+      expect(Following.leftMidPass, isTrue);
+      expect(await Following.appPassRunning(src), isFalse, reason: 'free for the background run');
+      expect((await Db.cursor('mirror_at|$src')).$1, before, reason: 'not a whole pass');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect((await PaceLog.all()).lastWhere((e) => e.kind == 'mirror').note, contains('yielded=left_app'));
+
+      // Off screen it asks nothing at all.
+      await Following.mirrorTop(src, now: t0, resume: true);
+      expect(calls, 1);
+
+      AppActive.set(true);
+      expect(await Following.mirrorStillWanted(src), isTrue);
+      final asked = <String>[];
+      Following.mirrorGap = Duration.zero;
+      Following.mirrorPage = (f, after) async {
+        asked.add(f.key);
+        return PublicPage([], null, 'red.example');
+      };
+      await Following.mirrorTop(src, now: t0, resume: true);
+      final rest = [...asked];
+      asked.clear();
+      await Following.mirrorTop(src, now: t0);
+      expect(asked, hasLength(rest.length + 1), reason: 'going on skipped the page read before leaving');
+      await Db.setCursor('mirror_at|$src', before);
+      await Db.setCursor('mirror_at|$src', '${t0.millisecondsSinceEpoch}'); // a background run's whole pass
+      expect(await Following.mirrorStillWanted(src), isFalse);
     });
 
     test('a background run leaves your Redlib to the app\'s pass, and stops once the app has caught up', () async {

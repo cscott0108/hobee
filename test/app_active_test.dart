@@ -24,6 +24,21 @@ void main() {
     expect(done, isTrue);
   });
 
+  test('page reloads in the background become one on return', () async {
+    final w = WhenOnScreen();
+    var again = 0;
+    expect(w.run(() => again++), isTrue);
+    AppActive.set(false);
+    for (var i = 0; i < 5; i++) {
+      expect(w.run(() => again++), isFalse);
+    }
+    expect(again, 0);
+    AppActive.set(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(again, 1);
+    expect(w.run(() => again++), isTrue);
+  });
+
   test('the background refresh sees an open app for two beats, then not', () async {
     final t0 = DateTime(2026, 12, 11, 17);
     SharedPreferences.setMockInitialValues({AppActive.onScreenKey: t0.millisecondsSinceEpoch});

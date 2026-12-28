@@ -1,4 +1,5 @@
 import 'archive_lag.dart';
+import 'app_active.dart';
 import 'following.dart';
 import 'saved_ui.dart';
 import 'keyword_ui.dart';
@@ -123,8 +124,10 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Timer? _folT;
+  final _folScreen = WhenOnScreen();
   void _folSaved() {
-    if (!isFollowing(effectiveSource())) return;
+    if (!mounted || !isFollowing(effectiveSource())) return;
+    if (!_folScreen.run(_folSaved)) return; // nobody sees the list: reload it once, on return
     _folT ??= Timer(const Duration(milliseconds: 1500), () {
       _folT = null;
       if (mounted) _load();
