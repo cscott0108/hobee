@@ -232,6 +232,7 @@ class Following {
 
   /// Pull-to-refresh: the next round checks every entry not checked in the last [freshFor], however quiet.
   static void forceFull(String source) => _force.add(source);
+  static bool forced(String source) => _force.contains(source);
   static int pageSize = 100; // Arctic Shift maximum; fewer rows back means the entry has no older posts
   /// Refreshing an entry that already has posts only asks for this many newer ones (cheaper for the archive).
   static int refreshSize = 25;
@@ -1274,9 +1275,15 @@ class FollowingRefresher {
 
   static bool running(String source) => _source == source;
 
+  static int _list = 0; // [FollowStore.version] the running round was planned with
+
   static void start(String source, {bool fromStart = false}) {
-    if (_source == source && !fromStart) return;
+    // Opening the list again (back from a subreddit's or user's page) joins the update that is still running:
+    // starting over lost its place, and asked for the pages it had just read again. A pull-down does start over,
+    // and so does a list whose entries changed.
+    if (_source == source && (!fromStart || (!Following.forced(source) && _list == FollowStore.version.value))) return;
     final gen = ++_gen;
+    _list = FollowStore.version.value;
     _source = source;
     () async {
       var first = true;
