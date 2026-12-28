@@ -43,7 +43,7 @@ void main() {
     expect(PageLoad.loading.value, isEmpty);
   });
 
-  testWidgets('the Following page ring spins while its own round runs', (t) async {
+  testWidgets('the Following page ring fills up while its own round runs, without redrawing all the time', (t) async {
     await t.pumpWidget(const MaterialApp(home: Scaffold(body: Row(children: [FollowingLoadRing('fol:1')]))));
     expect(find.byKey(const Key('following-loading')), findsNothing);
     FollowingRefresher.active.value = 'fol:2';
@@ -52,6 +52,12 @@ void main() {
     FollowingRefresher.active.value = 'fol:1';
     await t.pump();
     expect(find.byKey(const Key('following-loading')), findsOneWidget);
+    double? shown() => t.widget<CircularProgressIndicator>(find.byType(CircularProgressIndicator)).value;
+    expect(t.binding.hasScheduledFrame, isFalse, reason: 'nothing moves between two pages');
+    FollowingRefresher.progress.value = 0.5;
+    await t.pump();
+    expect(shown(), 0.5);
+    expect(t.binding.hasScheduledFrame, isFalse);
     FollowingRefresher.stop();
     await t.pump();
     expect(find.byKey(const Key('following-loading')), findsNothing, reason: 'stopping clears it');
