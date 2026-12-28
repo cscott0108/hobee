@@ -53,7 +53,7 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
   - **Pictures and videos through my Redlib** (off by default, explains the trade-offs).
 - The pass reads back until it meets the archive's posts, carries on where the last pass stopped, and shows how long it has left ("12 of 70 · ~5 min left").
 - **Background refresh** runs the Redlib pass too, but steps aside while the app's own pass is running so your server isn't asked twice.
-- If the Arctic Shift switch is off, Following skips the archive round and your Redlib takes over.
+- If the Arctic Shift switch is off, Following skips the archive round and your Redlib takes over. Subreddit pages do the same, older posts included (Reddit's listings stop at about 1,000 posts); keyword searches still need Arctic Shift.
 - **User and subreddit pages** still get their newest posts through Redlib when Reddit is refusing live reads or the archive fails, and a subreddit refresh counts them ("+N newer").
 - **Galleries**: Redlib's listings carry only a gallery's first picture, so Hobees reads that post's own page once, when it comes on screen, and saves all its pictures into every copy of the post. Following, subreddit and user pages then show the whole gallery as one framed block, and its pictures appear together once they've loaded (a slow one holds the rest back for at most 2 seconds).
 - **Picture shapes**: Redlib gives no size for many pictures, so Hobees keeps the archive's size or measures the picture once it loads, so tiles keep their real shape instead of turning square.
@@ -128,7 +128,7 @@ Requests are paced and back off when a source is busy. After 5 server errors in 
 
 ## Known issues
 
-- Background refresh skips runs while the phone is on untrusted Wi-Fi.
+- Background refresh skips runs while the phone is on Wi-Fi it can't recognise (Android hides the name in the background, so a reconnect counts too), unless you use your own Redlib through SecuRDP: then it reads through that link only. The pace log notes each skipped run and why.
 - Posts from Arctic Shift can be hours or days behind Reddit; without Redlib the newest posts wait until it catches up.
 - PullPush is often slow or unreachable; Server status shows "No answer in 10 s" when it is.
 - Public Redlib instances come and go, and some block automated requests; your own Redlib is the dependable option.

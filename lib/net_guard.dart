@@ -320,14 +320,22 @@ class NetGuard {
   static void relabel(TrustedNet t, String label) =>
       trusted.value = [for (final x in trusted.value) identical(x, t) ? TrustedNet(x.name, x.bssid, label: label) : x];
 
-  /// For the background isolate: may this run go online now?
-  static Future<bool> backgroundOk() async {
+  /// For the background isolate: may this run go online now? Null: yes; else the network it may not use.
+  static Future<NetInfo?> backgroundRefused() async {
     final sp = await SharedPreferences.getInstance();
-    if (!(sp.getBool('netSafety') ?? false)) return true;
-    final net = await read();
-    if (net == null) return false;
-    return backgroundAllowed(on: true, net: net, trustedHandle: sp.getInt('netTrustedHandle'), mobileOk: sp.getBool('netMobileData') ?? true,
+    if (!(sp.getBool('netSafety') ?? false)) return null;
+    final net = await read() ?? const NetInfo(NetType.none);
+    final ok = backgroundAllowed(on: true, net: net, trustedHandle: sp.getInt('netTrustedHandle'), mobileOk: sp.getBool('netMobileData') ?? true,
         vpnOk: sp.getBool('netVpnSafe') ?? true);
+    return ok ? null : net;
+  }
+
+  /// Background isolate, on a Wi-Fi it can't recognise: from here on only this phone's own addresses (the SecuRDP
+  /// link to your Redlib, encrypted) can be reached; every other request fails at once.
+  static void tunnelOnly() {
+    decision.value = NetDecision.pause;
+    onMobileData.value = false;
+    HttpOverrides.global = GuardedHttp();
   }
 
   @visibleForTesting

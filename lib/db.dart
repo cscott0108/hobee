@@ -469,6 +469,14 @@ class Db {
     return {for (final r in rows) r['id'] as String};
   }
 
+  /// Which of [ids] are saved for [source].
+  static Future<Set<String>> savedIds(String source, List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final d = await db;
+    final rows = await d.rawQuery('SELECT id FROM posts WHERE source=? AND id IN (${List.filled(ids.length, '?').join(',')})', [source, ...ids]);
+    return {for (final r in rows) r['id'] as String};
+  }
+
   static Future<Set<String>> thinIds(String source) async {
     final d = await db;
     final rows = await d.rawQuery('SELECT id FROM posts WHERE source=? AND instr(json, ?) > 0', [source, '"_hobee_thin":true']);

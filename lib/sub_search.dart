@@ -7,6 +7,7 @@ import 'db.dart';
 import 'filters.dart';
 import 'models.dart';
 import 'nav.dart';
+import 'public_sources.dart';
 import 'sub_users.dart';
 
 /// Subreddit Search: browse or search everything posted in a subreddit, no account needed.
@@ -81,22 +82,29 @@ class SubSearch {
     final (cur, done) = await Db.cursor(source);
     if (done && !fromStart) return -1;
     final r = dateRange.value;
+    // Arctic Shift is switched off: Reddit's own listing (through Redlib) carries the page, older posts too. Only a
+    // search by keyword or author still needs the archive.
+    final plain = p.q.isEmpty && p.author.isEmpty;
+    if (plain && !ArchiveConfig.arcticOn) return _throughRedlib(source, p.sub, fromStart: fromStart);
     final end = r == null ? null : r.end.add(const Duration(days: 1)).millisecondsSinceEpoch ~/ 1000;
     final start = r == null ? null : r.start.millisecondsSinceEpoch ~/ 1000;
     int? before = fromStart ? null : int.tryParse(cur ?? '');
     if (end != null && (before == null || before > end)) before = end;
     if (start != null && before != null && before <= start) return -1;
     // The newest page of a plain subreddit page also asks Reddit's listing (through Redlib), which the archive can
-    // run days behind; that part is done even when the archive fails.
-    final newest = before == null && r == null && p.q.isEmpty && p.author.isEmpty;
+    // run days behind.
+    final newest = before == null && r == null && plain;
     List<Map<String, dynamic>> rows;
-    Object? archiveFailed;
     try {
       rows = await Archive.subPage(p.sub, title: parseQuery(p.q).serverTitle, author: p.author, after: start, before: before);
     } catch (e) {
-      if (!newest) rethrow;
-      archiveFailed = e;
-      rows = const [];
+      if (!plain || r != null) rethrow;
+      // The archive failed: Reddit's listing instead. The archive's position stays, so it's asked again next time.
+      try {
+        return await _throughRedlib(source, p.sub, fromStart: fromStart);
+      } catch (_) {
+        throw e; // neither answered
+      }
     }
     final posts = <Post>[];
     int? oldest;
@@ -110,16 +118,62 @@ class SubSearch {
     }
     await Db.savePosts(source, posts);
     // Waited for, so the refresh shows (and counts) the newest posts it brings.
-    final live = newest ? await Archive.markSubLive(source, p.sub, posts) : 0;
-    if (archiveFailed != null) {
-      if (live == 0) throw archiveFailed;
-      return live; // the archive's cursor stays where it was: asked again on the next scroll
-    }
+    if (newest) await Archive.markSubLive(source, p.sub, posts);
     final full = rows.any((d) => d['_hobee_full'] == true) || rows.length >= 100;
     if (fromStart && cur != null) return posts.length;
     if (!full && r != null) return posts.isEmpty ? -1 : posts.length; // range ran out, not the sub
     await Db.setCursor(source, full ? '$oldest' : null);
     return posts.isEmpty && !full ? -1 : posts.length;
+  }
+
+  /// Listing pages asked per call while they hold nothing new, the wait between them, and when to stop anyway.
+  static const redlibPages = 5;
+  @visibleForTesting
+  static Duration redlibGap = const Duration(seconds: 1);
+  static const _redlibBudget = Duration(seconds: 45);
+
+  /// The page's posts from Reddit's own listing, through Redlib: the newest ([fromStart]), or the next older ones.
+  /// It keeps its own position, apart from the archive's. An answer without new posts is a success (0); -1 at the
+  /// end of the listing (Reddit stops at about 1,000 posts).
+  static Future<int> _throughRedlib(String source, String sub, {required bool fromStart}) async {
+    if (!RedlibConfig.enabled.value) throw PublicFail('Arctic Shift and Redlib are both off', 'Turn one on in Settings.');
+    final key = 'rl|$source';
+    final (cur, done) = await Db.cursor(key);
+    if (done && !fromStart) return -1;
+    var after = fromStart ? null : cur;
+    var added = 0;
+    final sw = Stopwatch()..start();
+    for (var i = 0; i < redlibPages; i++) {
+      if (i > 0) await Future<void>.delayed(redlibGap);
+      final PublicPage pg;
+      try {
+        pg = await Archive.subLivePage(sub, after);
+      } on PublicFail catch (e) {
+        throw PublicFail('Redlib: ${e.why}', e.detail);
+      }
+      final rows = [for (final d in pg.rows) if ('${d['subreddit']}'.toLowerCase() == sub.toLowerCase()) d];
+      // Posts already saved stay as they are: the archive's copies hold more than a listing's.
+      final have = await Db.savedIds(source, [for (final d in rows) '${d['id']}']);
+      final posts = [
+        for (final d in rows)
+          if (!have.contains('${d['id']}')) ?Post.fromJson({...d, '_hobee_live': true, '_hobee_src': 'redlib', '_hobee_thin': true}),
+      ];
+      await Db.savePosts(source, posts);
+      added += posts.length;
+      final next = pg.after == after ? null : pg.after;
+      if (fromStart) {
+        // A refresh keeps the older position, unless nothing on this page was known (pinned posts say nothing):
+        // then posts may be missing below it, and paging goes on from here.
+        final joined = rows.any((d) => d['stickied'] != true && have.contains('${d['id']}'));
+        if ((cur == null && !done) || (posts.isNotEmpty && !joined)) await Db.setCursor(key, next);
+        return added;
+      }
+      await Db.setCursor(key, next);
+      if (next == null) return added == 0 ? -1 : added;
+      if (added > 0 || sw.elapsed > _redlibBudget) break;
+      after = next;
+    }
+    return added;
   }
 }
 

@@ -28,6 +28,8 @@ class ArchiveConfig {
   static final order = ValueNotifier<List<ArchiveProvider>>([ArchiveProvider.pullpush, ArchiveProvider.arcticShift]);
   // PullPush now 429s all free API traffic, so it is off by default (still toggleable).
   static final enabled = ValueNotifier<Set<ArchiveProvider>>({ArchiveProvider.arcticShift});
+  /// Arctic Shift is switched on (Settings → Deep profile archives).
+  static bool get arcticOn => enabled.value.contains(ArchiveProvider.arcticShift);
   /// Optional paid PullPush key; sent as a header only when set.
   static final pullpushKey = ValueNotifier<String>('');
 
@@ -631,6 +633,10 @@ class Archive {
   @visibleForTesting
   static Future<List<Map<String, dynamic>>> Function(String sub) subLive = (sub) async => (await Redlib.subNew(sub, _ua)).rows;
 
+  /// One page of a subreddit's newest posts through Redlib, or the page after post [after]. A variable so tests can
+  /// replace it.
+  static Future<PublicPage> Function(String sub, String? after) subLivePage = (sub, after) => Redlib.subNew(sub, _ua, after: after);
+
   /// Subreddit page: asks Reddit's newest listing which of [posts] (the archive's newest page) are still up,
   /// marks them Live or Removed, saves them again and tells the grid. Posts the listing has that the archive
   /// doesn't yet (it can run hours or days behind) are added too, so opening a page shows its newest posts.
@@ -757,6 +763,7 @@ class Archive {
 
   /// Public user stats from Arctic Shift (_meta: karma, post/comment counts, first and last seen).
   static Future<Map?> userStats(String name) async {
+    if (!ArchiveConfig.arcticOn) return null;
     try {
       final rows = await _getJsonList(Uri.https('arctic-shift.photon-reddit.com', '/api/users/search', {'author': name, 'limit': '5'}), retry429: true);
       for (final r in rows) {
@@ -846,6 +853,7 @@ class Archive {
 
   /// Karma from Arctic Shift's public user stats: (post, comment, total), null if unknown.
   static Future<(int, int, int)?> karma(String name) async {
+    if (!ArchiveConfig.arcticOn) return null;
     try {
       final rows = await _getJsonList(Uri.https('arctic-shift.photon-reddit.com', '/api/users/search', {'author': name, 'limit': '5'}), retry429: true);
       for (final r in rows) {

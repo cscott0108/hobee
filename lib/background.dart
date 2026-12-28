@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'app_active.dart';
-import 'archive.dart' show ArchiveConfig;
+import 'archive.dart' show ArchiveConfig, ArchiveProvider;
 import 'following.dart';
 import 'pace_log.dart';
 import 'page_check.dart';
@@ -156,12 +156,38 @@ class BackgroundRefresh {
     return true;
   }
 
+  /// Whether this run may go online. On a Wi-Fi it can't recognise (Android hides the name in the background, and
+  /// a reconnect looks like another network) a run with your own Redlib still goes, through the SecuRDP link only.
+  /// A run that doesn't go is noted, for Settings and the pace log.
+  @visibleForTesting
+  static Future<bool> mayGoOnline() async {
+    final net = await NetGuard.backgroundRefused();
+    if (net == null) return true;
+    if (net.type == NetType.wifi && RedlibConfig.own && RedlibConfig.enabled.value) {
+      NetGuard.tunnelOnly();
+      // For this run only (not saved): the archive can't be reached, so the round leaves it to your Redlib.
+      ArchiveConfig.enabled.value = {...ArchiveConfig.enabled.value}..remove(ArchiveProvider.arcticShift);
+      await PaceLog.marker('bg_tunnel', 'wifi_not_recognised');
+      return true;
+    }
+    final (why, tag) = switch (net.type) {
+      NetType.cellular => ('mobile data not allowed', 'mobile_data_off'),
+      NetType.none => ('no connection', 'no_connection'),
+      NetType.vpn => ('VPN not trusted', 'vpn_not_trusted'),
+      _ => ('Wi-Fi not trusted', 'wifi_not_recognised'),
+    };
+    await _noteRun(DateTime.now(), skipped: why);
+    await PaceLog.marker('bg_skip', 'why=$tag');
+    return false;
+  }
+
   /// One background pass: continue (or start) the chosen list's refresh round for up to [maxRun].
   static Future<bool> run({DateTime Function() now = DateTime.now}) async {
     final sp = await SharedPreferences.getInstance();
     await sp.reload();
     final other = sp.getInt(runningKey);
     if (other != null && now().millisecondsSinceEpoch - other < (maxRun + const Duration(minutes: 1)).inMilliseconds) {
+      await PaceLog.marker('bg_skip', 'why=other_run');
       return true; // another run is on it
     }
     final start = now();
@@ -169,7 +195,10 @@ class BackgroundRefresh {
     try {
       await FollowStore.load();
       final pid = await listToRefresh();
-      if (pid == null) return true;
+      if (pid == null) {
+        await PaceLog.marker('bg_skip', 'why=no_list');
+        return true;
+      }
       final src = followingKey(pid);
       final end = start.add(maxRun);
       var first = true, posts = 0;
@@ -211,11 +240,9 @@ void backgroundDispatcher() {
       await RedlibConfig.load(); // the mirror pass uses your chosen Redlib instance and on/off setting
       await ArchiveConfig.load(); // Arctic Shift switched off: the round skips it and your Redlib takes over
       // Wi-Fi safety: only on the connection last seen trusted (or mobile data if allowed). Never reads the
-      // Wi-Fi name in the background, so no 'location all the time' permission.
-      if (!await NetGuard.backgroundOk()) {
-        await BackgroundRefresh._noteRun(DateTime.now(), skipped: 'Wi-Fi not trusted');
-        return true;
-      }
+      // Wi-Fi name in the background, so no 'location all the time' permission. On any other Wi-Fi: only through
+      // the SecuRDP link, if you have one.
+      if (!await BackgroundRefresh.mayGoOnline()) return true;
       return await BackgroundRefresh.run();
     } catch (e) {
       debugPrint('background refresh failed: $e');
