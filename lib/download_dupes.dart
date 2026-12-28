@@ -29,12 +29,18 @@ class DupMatch {
 
   /// The earlier one's file in the Hobees gallery (null: it went to the phone's gallery).
   final String? savedPath;
+
+  /// The earlier one's full-size picture on the web, when it isn't in the Hobees gallery (null for a video).
+  final String? fullUrl;
+
+  /// The earlier one is a video ([image] is its still).
+  final bool video;
   final String title, subreddit, author;
 
   /// When the earlier one was posted (seconds), if known.
   final int? created;
 
-  const DupMatch({required this.kind, required this.bits, this.image, this.savedPath, this.title = '', this.subreddit = '', this.author = '', this.created});
+  const DupMatch({required this.kind, required this.bits, this.image, this.savedPath, this.fullUrl, this.video = false, this.title = '', this.subreddit = '', this.author = '', this.created});
 
   String get label => switch (kind) {
         DupKind.same => 'Already downloaded',
@@ -93,7 +99,10 @@ class DownloadDupes {
     final saved = r['sid'] != null ? r['saved_path'] as String? : null;
     // A gallery picture shows its own file; a gallery video its still; otherwise the preview it was downloaded from.
     final image = saved != null ? (r['skind'] == 'video' ? r['sthumb'] as String? : saved) : r['thumb'] as String?;
+    final url = r['url'] as String? ?? '';
+    final isPicture = RegExp(r'\.(jpe?g|png|webp|gif)$', caseSensitive: false).hasMatch(Uri.tryParse(url)?.path ?? '');
     return DupMatch(
+      fullUrl: saved == null && isPicture ? url : null, video: saved != null ? r['skind'] == 'video' : !isPicture,
       kind: kind, bits: bits, image: image ?? r['thumb'] as String?, savedPath: saved,
       title: r['title'] as String? ?? '', subreddit: r['subreddit'] as String? ?? '', author: r['author'] as String? ?? '',
       created: r['created'] as int?,

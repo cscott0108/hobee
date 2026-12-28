@@ -53,6 +53,8 @@ void main() {
     final m = await DownloadDupes.find(item('a'));
     expect(m?.kind, DupKind.same);
     expect(m?.image, item('a').thumb);
+    expect(m?.fullUrl, item('a').url, reason: 'for the full-size compare');
+    expect(m?.video, isFalse);
     expect(m?.author, 'amy');
   });
 
@@ -84,6 +86,7 @@ void main() {
     final k = await DownloadDupes.find(item('kept'));
     expect(k?.savedPath, f.path);
     expect(k?.image, f.path);
+    expect(k?.fullUrl, isNull, reason: 'the saved file is the full size');
     expect(await DownloadDupes.find(item('gone')), isNull);
   });
 

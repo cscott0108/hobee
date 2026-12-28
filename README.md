@@ -73,6 +73,7 @@ It installs as its own app (`io.github.cscott0108.hobees`), so it can sit next t
 ### Viewing
 - **Original-shape grid** (masonry) as well as square tiles.
 - **Instant viewer**: shows the cached thumbnail right away and fades in the original.
+- **Full-size compare**: when a download looks like an earlier one, open both at full size, side by side (they zoom and move together) or flipping between them in place, with each one's resolution.
 - **Video duplicates**: matched by file ID, duration and optional multi-frame hashing.
 - Pinch to zoom videos, multi-picture posts shown as one framed block, how long ago each post went up.
 - **Search tab works without logging in**, and Reddit links can be shared to Hobees or pasted into Open link.
