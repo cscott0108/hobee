@@ -2,8 +2,14 @@
 
 Flutter/Dart Android app: grid browser for Reddit users' and subreddits' media. The work plan is in `PLAN.md`; follow its phases in order.
 
+## Main point (keep after compaction)
+- The goal is to find and fix bugs the user misses. Look for them everywhere: test results, logs, and the app's own screens.
+- When debugging on the phone, look at the full screen, feed included, if that helps.
+- A bug you spot along the way: go ahead and fix it, on a branch with tests, and say what you found. New features and changes in behavior still need a summary and a yes first. Merge or publish only when the user says so.
+- This repo is public: no usernames, subreddit names, list names or screenshots in commits, PRs or files here.
+
 ## Working rules
-- Before editing code, give a short summary of the planned change and wait for confirmation.
+- Before editing code, give a short summary of the planned change and wait for confirmation. (Bug fixes: see the main point.)
 - Small, focused commits, one per logical step. Don't touch unrelated code.
 - Keep the app working without Reddit login. Don't add tracking, analytics or ads.
 
