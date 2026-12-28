@@ -818,8 +818,38 @@ void main() {
       await Following.mirrorTop(src, now: t0);
       expect(asked, hasLength(rest.length + 1), reason: 'going on skipped the page read before leaving');
       await Db.setCursor('mirror_at|$src', before);
-      await Db.setCursor('mirror_at|$src', '${t0.millisecondsSinceEpoch}'); // a background run's whole pass
+      Following.debugReset(); // as in the background run's own process: only what is saved counts
+      Following.mirrorGap = Duration.zero;
+      PaceLog.inBackgroundTask = true;
+      addTearDown(() => PaceLog.inBackgroundTask = false);
+      await Following.mirrorTop(src, now: t0); // a background run's whole pass
+      PaceLog.inBackgroundTask = false;
       expect(await Following.mirrorStillWanted(src), isFalse);
+    });
+
+    test('a pass the app left unfinished is taken over at once, also right after a whole one', () async {
+      Following.mirrorGap = Duration.zero;
+      ArchiveConfig.enabled.value = {};
+      addTearDown(() {
+        ArchiveConfig.enabled.value = {ArchiveProvider.arcticShift};
+        AppActive.set(true);
+      });
+      Following.mirrorPage = (f, after) async => PublicPage([], null, 'red.example');
+      Future<bool> due(DateTime now) async {
+        Following.debugReset(); // a background run: only what is saved counts
+        while (await Following.fetchMore(src, fromStart: true, now: now) >= 0 && Following.refreshing(src)) {}
+        return Following.takeMirrorTurn(src);
+      }
+
+      await Following.mirrorTop(src, now: t0);
+      expect(await due(t0.add(const Duration(minutes: 5))), isFalse, reason: 'a whole pass 5 minutes ago is enough');
+      Following.mirrorPage = (f, after) async {
+        AppActive.set(false);
+        return PublicPage([], null, 'red.example');
+      };
+      await Following.mirrorTop(src, now: t0.add(const Duration(minutes: 6)));
+      expect(Following.leftMidPass, isTrue);
+      expect(await due(t0.add(const Duration(minutes: 7))), isTrue);
     });
 
     test('a background run leaves your Redlib to the app\'s pass, and stops once the app has caught up', () async {

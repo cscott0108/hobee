@@ -627,6 +627,7 @@ class Following {
 
   /// When the last mirror pass for [source] ran, saved so the background task (its own isolate) sees it too.
   static Future<void> _loadMirrorAt(String source) async {
+    await _unfinishedIn(source) ? _unfinished.add(source) : _unfinished.remove(source);
     final v = int.tryParse((await Db.cursor('mirror_at|$source')).$1 ?? '');
     if (v != null) {
       final t = DateTime.fromMillisecondsSinceEpoch(v);
@@ -670,6 +671,7 @@ class Following {
     final d = ArchiveLag.behind.value;
     final behind = noArchive || (d != null && d >= ArchiveLag.threshold);
     if (!behind || !RedlibConfig.enabled.value) return false;
+    if (_unfinished.contains(source)) return true;
     if (force) return true; // you pulled down: Redlib is where the newest posts come from, so ask it now
     if (RedlibConfig.own && RedlibConfig.catchUpOnce.value) return true;
     final last = _mirrorAt[source];
@@ -718,8 +720,12 @@ class Following {
 
   /// The app's last Redlib pass stopped because Hobees left the screen: [mirrorStillWanted] says whether to go on.
   static bool leftMidPass = false;
-  static String? _leftAt; // the last whole pass's time then
   static final _passDone = <String>{}; // the pages it had read, so going on doesn't ask for them again
+
+  /// Sources with a pass that was started and not finished: the next one doesn't wait [mirrorEvery], whoever runs it
+  /// (saved, so the background run taking over from the app knows).
+  static final _unfinished = <String>{};
+  static Future<bool> _unfinishedIn(String source) async => (await Db.cursor('mirror_unfinished|$source')).$1 == '1';
 
   /// Back on screen after [leftMidPass]: false when a background run has done a whole pass meanwhile.
   static Future<bool> mirrorStillWanted(String source) async {
@@ -730,7 +736,7 @@ class Following {
       if (sp.getInt(BackgroundRefresh.runningKey) == null) break;
       await Future<void>.delayed(leftPoll);
     }
-    return (await Db.cursor('mirror_at|$source')).$1 == _leftAt;
+    return _unfinishedIn(source);
   }
   @visibleForTesting
   static Duration leftPoll = const Duration(seconds: 1);
@@ -771,6 +777,8 @@ class Following {
     final before = (await Db.cursor('mirror_at|$source')).$1;
     _mirrorAt[source] = started;
     await Db.setCursor('mirror_at|$source', '${started.millisecondsSinceEpoch}');
+    _unfinished.add(source);
+    await Db.setCursor('mirror_unfinished|$source', '1');
     final follows = await FollowStore.follows(pid);
     var top = [for (final f in follows) if (_favs.contains(f.key)) f];
     if (top.isEmpty) {
@@ -927,7 +935,6 @@ class Following {
       await _markAppPass(source, false);
       if (stopped && left.isCompleted) {
         leftMidPass = true;
-        _leftAt = before;
         yielded = 'left_app';
       }
     }
@@ -941,6 +948,12 @@ class Following {
       } else {
         _mirrorAt[source] = DateTime.fromMillisecondsSinceEpoch(b);
       }
+    }
+    if (!stopped) {
+      _unfinished.remove(source);
+      await Db.setCursor('mirror_unfinished|$source', '0');
+      // Again: an app pass that this one took over from puts the older time back as it ends.
+      await Db.setCursor('mirror_at|$source', '${started.millisecondsSinceEpoch}');
     }
     if (nextKey != null) await Db.setCursor('mirror_next|$source', nextKey);
     // Caught up: every favourite needed just its newest listing page, with no rate limit. The next pass then goes
@@ -1229,6 +1242,7 @@ class Following {
     _otherRest = Duration.zero;
     _mirrorAt.clear();
     _mirrorDue.clear();
+    _unfinished.clear();
     _force.clear();
     _slowUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _checked.clear();
