@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker, TickerCallback, TickerProvider;
 import 'age.dart';
-import 'app_active.dart' show PageLoad;
+import 'app_active.dart' show AppActive, PageLoad;
 import 'archive_lag.dart';
 import 'db.dart';
 import 'following.dart';
@@ -145,7 +145,9 @@ class LoadStatus extends ChangeNotifier implements TickerProvider {
       _show(true);
       notifyListeners();
       _tick?.cancel();
-      _tick = Timer.periodic(LoadStatus.every, (_) => _counts());
+      _tick = Timer.periodic(LoadStatus.every, (_) {
+        if (AppActive.on.value) _counts(); // off screen nobody reads them, and counting a big list isn't free
+      });
     } else if (!b && _busy) {
       _busy = false;
       _tick?.cancel();

@@ -221,4 +221,33 @@ void main() {
     });
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('off screen the bar stops counting posts', (t) async {
+    const fol = 'fol:78';
+    final every = LoadStatus.every;
+    LoadStatus.every = const Duration(milliseconds: 20);
+    addTearDown(() {
+      LoadStatus.every = every;
+      AppActive.set(true);
+      FollowingRefresher.active.value = null;
+      followingStatus.value = null;
+    });
+    final st = LoadStatus(fol);
+    addTearDown(st.dispose);
+    var redraws = 0;
+    await t.runAsync(() async {
+      FollowingRefresher.active.value = fol;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      AppActive.set(false);
+      await Future<void>.delayed(const Duration(milliseconds: 100)); // a count under way ends
+      st.addListener(() => redraws++);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(redraws, 0);
+      AppActive.set(true);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(redraws, greaterThan(0), reason: 'back on screen it goes on');
+    });
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(milliseconds: 300)); // let the slide-down finish
+  });
 }
