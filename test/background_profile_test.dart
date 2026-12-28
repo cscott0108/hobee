@@ -1,7 +1,11 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/app_lock.dart';
+import 'package:hobee/archive.dart';
 import 'package:hobee/background.dart';
+import 'package:hobee/net_guard.dart';
+import 'package:hobee/public_sources.dart';
 import 'package:hobee/space.dart';
 import 'package:hobee/start_lock.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,6 +98,57 @@ void main() {
     expect(await BackgroundRefresh.run(now: () => t.add(const Duration(minutes: 2))), isTrue);
     final sp = await SharedPreferences.getInstance();
     expect(sp.getInt(BackgroundRefresh.runningKey), t.millisecondsSinceEpoch, reason: 'the other run still owns the mark');
+  });
+
+  group('on a Wi-Fi it cannot recognise, a background run', () {
+    const ch = MethodChannel('hobee/net');
+    late Map<String, Object?> net;
+    setUp(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({'netSafety': true, 'netTrustedHandle': 100, 'netMobileData': false});
+      net = {'type': 'wifi', 'handle': 101};
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, (c) async => c.method == 'current' ? net : null);
+      ArchiveConfig.enabled.value = {ArchiveProvider.arcticShift};
+      RedlibConfig.enabled.value = true;
+      RedlibConfig.preferred.value = 'http://127.0.0.1:9999';
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, null);
+      ArchiveConfig.enabled.value = {ArchiveProvider.arcticShift};
+      RedlibConfig.preferred.value = RedlibConfig.defaults.first;
+      NetGuard.debugReset();
+      HttpOverrides.global = null;
+    });
+    Future<String?> note() async => BackgroundRefresh.lastRunText(await SharedPreferences.getInstance());
+
+    test('goes through your own Redlib only', () async {
+      expect(await BackgroundRefresh.mayGoOnline(), isTrue);
+      expect(GuardedHttp.proxyFor(Uri.parse('http://127.0.0.1:9999/r/x/new')), 'DIRECT');
+      expect(GuardedHttp.proxyFor(Uri.parse('https://www.reddit.com/')), GuardedHttp.blockedProxy);
+      expect(HttpOverrides.current, isA<GuardedHttp>());
+      expect(ArchiveConfig.arcticOn, isFalse);
+      expect(await note(), isNull);
+    });
+
+    test('is skipped, with the reason, without one', () async {
+      RedlibConfig.preferred.value = RedlibConfig.defaults.first;
+      expect(await BackgroundRefresh.mayGoOnline(), isFalse);
+      expect(await note(), contains('skipped (Wi-Fi not trusted)'));
+      expect(ArchiveConfig.arcticOn, isTrue);
+    });
+
+    test('never uses mobile data you did not allow, tunnel or not', () async {
+      net = {'type': 'cellular', 'handle': 5};
+      expect(await BackgroundRefresh.mayGoOnline(), isFalse);
+      expect(await note(), contains('skipped (mobile data not allowed)'));
+    });
+
+    test('changes nothing on the connection last seen trusted', () async {
+      net = {'type': 'wifi', 'handle': 100};
+      expect(await BackgroundRefresh.mayGoOnline(), isTrue);
+      expect(NetGuard.paused, isFalse);
+      expect(ArchiveConfig.arcticOn, isTrue);
+    });
   });
 
   test('Settings shows the last background run, or why it was skipped', () async {
