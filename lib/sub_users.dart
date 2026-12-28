@@ -85,7 +85,8 @@ class UserInfo {
   static final Map<String, Future<String?>> _av = {};
   static final Map<String, Future<Map?>> _st = {};
   static Future<String?> avatar(String n) => _av.putIfAbsent(n.toLowerCase(), () => Archive.avatar(n));
-  static Future<Map?> stats(String n) => _st.putIfAbsent(n.toLowerCase(), () => Archive.userStats(n));
+  /// Not remembered while Arctic Shift is off, so they show once it's back on.
+  static Future<Map?> stats(String n) => !ArchiveConfig.arcticOn ? Future.value() : _st.putIfAbsent(n.toLowerCase(), () => Archive.userStats(n));
 }
 
 class UserAvatar extends StatelessWidget {
