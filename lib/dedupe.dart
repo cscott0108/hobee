@@ -454,7 +454,17 @@ class Dedupe {
   static void dropQueued() {
     _pending.removeAll(_queue);
     _queue.clear();
+    _resume?.cancel();
+    _resume = null;
   }
+
+  /// The grid is moving: no new picture is hashed until it has been still for [settle]. A page with a thousand new
+  /// pictures kept one or two cores busy for minutes, and scrolling it stuttered.
+  static void scrolled() => _scrolledAt = DateTime.now();
+  @visibleForTesting
+  static Duration settle = const Duration(milliseconds: 600);
+  static DateTime? _scrolledAt;
+  static Timer? _resume;
 
   static void _enqueue(String url) {
     if (_pending.add(url)) {
@@ -468,6 +478,17 @@ class Dedupe {
   static Duration regroupEvery(int waiting) => Duration(seconds: waiting > 100 ? 8 : 2);
 
   static void _pump() {
+    final at = _scrolledAt;
+    if (at != null && _queue.isNotEmpty) {
+      final left = settle - DateTime.now().difference(at);
+      if (left > Duration.zero) {
+        _resume ??= Timer(left, () {
+          _resume = null;
+          _pump();
+        });
+        return;
+      }
+    }
     while (_running < 2 && _queue.isNotEmpty) { // 2 at a time: scrolling stays smooth while a big queue drains
       final u = _queue.removeAt(0);
       _running++;

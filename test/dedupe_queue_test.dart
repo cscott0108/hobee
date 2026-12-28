@@ -32,6 +32,33 @@ void main() {
     Dedupe.client = http.Client.new;
   });
 
+  test('nothing new is hashed while the grid scrolls; it goes on once it is still', () async {
+    Dedupe.dropQueued();
+    for (var i = 0; i < 50 && Dedupe.work.$1 > 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20)); // the test before this one
+    }
+    final settle = Dedupe.settle;
+    Dedupe.settle = const Duration(milliseconds: 300);
+    var asked = 0;
+    Dedupe.client = () => MockClient((_) async {
+          asked++;
+          return http.Response('no', 404);
+        });
+    addTearDown(() {
+      Dedupe.settle = settle;
+      Dedupe.client = http.Client.new;
+    });
+    Dedupe.scrolled();
+    Dedupe.collapse([for (var i = 0; i < 4; i++) _post('scroll$i')]);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(asked, 0);
+    expect(Dedupe.work.$2, 4, reason: 'still waiting');
+    for (var i = 0; i < 100 && (Dedupe.work.$1 > 0 || Dedupe.work.$2 > 0); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(asked, 4);
+  });
+
   test('a big hash queue regroups the grid less often, and the last picture regroups at once', () async {
     expect(Dedupe.regroupEvery(5), const Duration(seconds: 2));
     expect(Dedupe.regroupEvery(500), const Duration(seconds: 8), reason: 'a whole-feed redraw every 2 s made scrolling stutter');
