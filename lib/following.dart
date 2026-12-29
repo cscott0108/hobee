@@ -758,16 +758,18 @@ class Following {
   @visibleForTesting
   static Duration leftPoll = const Duration(seconds: 1);
 
+  /// Why Redlib is asked, at the start of the status line.
+  static String get mirrorLead => archiveOff
+      ? 'Arctic Shift is off'
+      : archiveDown.value != null
+          ? 'Arctic Shift is down (HTTP ${archiveDown.value})'
+          : 'Archive is behind';
+
   /// [resume]: goes on with a pass that [leftMidPass] cut short, without the pages it had read.
   static Future<int> mirrorTop(String source, {DateTime? now, DateTime? until, Future<bool> Function()? keepGoing, bool resume = false}) async {
     final pid = followingProfile(source);
     if (pid == null) return 0;
-    final outage = archiveDown.value;
-    final lead = archiveOff
-        ? 'Arctic Shift is off'
-        : outage != null
-            ? 'Arctic Shift is down (HTTP $outage)'
-            : 'Archive is behind';
+    final lead = mirrorLead;
     // Told to stop before asking anything (Hobees is open while the background task runs): not a pass, so it
     // doesn't hold off the next one for [mirrorEvery].
     if (keepGoing != null && !await keepGoing()) return 0;
@@ -1318,7 +1320,7 @@ class FollowingRefresher {
     progress.value = 0;
     _source = source;
     () async {
-      var first = true;
+      var first = true, inBackground = false;
       final read0 = Following.checksDone + Following.mirrorPagesRead;
       try {
         while (gen == _gen) {
@@ -1333,6 +1335,9 @@ class FollowingRefresher {
               if (gen != _gen) break;
               if (!await Following.mirrorStillWanted(source)) {
                 Following.version.value++; // show what it saved
+                // The line still said where the app's own pass stopped ("checked 33 of 70 pages").
+                followingStatus.value = '${Following.mirrorLead} · finished in the background';
+                inBackground = true;
                 break;
               }
               if (gen == _gen) await Following.mirrorTop(source, keepGoing: () async => gen == _gen, resume: true);
@@ -1340,7 +1345,7 @@ class FollowingRefresher {
           }
           if (n < 0 || !Following.refreshing(source)) break;
         }
-        if (gen == _gen) {
+        if (gen == _gen && !inBackground) { // the background run recorded its own success, at its own time
           // A success only when something was read (an archive check or a Redlib page): a round with nothing due
           // and no Redlib pass leaves the last real success as it was.
           final line = followingStatus.value;

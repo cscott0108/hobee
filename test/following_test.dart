@@ -9,6 +9,7 @@ import 'package:hobee/following.dart';
 import 'package:hobee/follows.dart';
 import 'package:hobee/models.dart';
 import 'package:hobee/pace_log.dart';
+import 'package:hobee/page_check.dart';
 import 'package:hobee/public_sources.dart' show KeepFresh, PublicFail, PublicPage, Redlib, RedlibConfig;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -826,6 +827,39 @@ void main() {
       await Following.mirrorTop(src, now: t0); // a background run's whole pass
       PaceLog.inBackgroundTask = false;
       expect(await Following.mirrorStillWanted(src), isFalse);
+    });
+
+    test('back after a background run finished the update: the line says so, and its success keeps its time', () async {
+      Following.mirrorGap = const Duration(milliseconds: 1);
+      ArchiveConfig.enabled.value = {};
+      addTearDown(() {
+        ArchiveConfig.enabled.value = {ArchiveProvider.arcticShift};
+        AppActive.set(true);
+      });
+      Future<void> until(bool Function() ok) async {
+        for (var i = 0; i < 200 && !ok(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(ok(), isTrue);
+      }
+
+      var asked = 0;
+      Following.mirrorPage = (f, after) async {
+        if (++asked == 2) AppActive.set(false); // you press Home
+        return PublicPage([], null, 'red.example');
+      };
+      Following.leftMidPass = false;
+      FollowingRefresher.start(src, fromStart: true);
+      await until(() => Following.leftMidPass && (followingStatus.value ?? '').contains('checked'));
+      // The background run reads the rest and records its success.
+      final done = DateTime.now().subtract(const Duration(hours: 1));
+      await Db.setCursor('mirror_unfinished|$src', '0');
+      await PageCheck.success(src, now: done);
+      AppActive.set(true);
+      await until(() => !FollowingRefresher.running(src));
+      expect(asked, 2, reason: 'nothing left to ask');
+      expect(followingStatus.value, 'Arctic Shift is off · finished in the background');
+      expect((await PageCheck.read(src)).ok, done.millisecondsSinceEpoch);
     });
 
     test('opening the list again joins the running update; a pull-down or an edited list starts over', () async {
