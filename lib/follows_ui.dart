@@ -197,8 +197,8 @@ class _FollowsScreenState extends State<FollowsScreen> {
       for (final x in follows)
         if ((f.isEmpty || x.name.toLowerCase().contains(f)) && (only == null || h(x) == only)) x
     ];
-    int newest(Follow x) => states[x.key]?.newest ?? 0;
-    int checked(Follow x) => states[x.key]?.at ?? 0;
+    int newest(Follow x) => states[x.key]?.lastPost ?? 0;
+    int checked(Follow x) => states[x.key]?.lastChecked ?? 0;
     switch (sortBy) {
       case 'post':
         list.sort((a, b) => newest(b).compareTo(newest(a)));
@@ -511,7 +511,7 @@ String _ago(int ms, int now) {
 
 /// The status line under a channel: last post, last check, next check, posts saved, failures.
 String channelLine(FollowState? s, int now, {String? key}) {
-  if (s == null || s.at == 0) return 'Not checked yet';
+  if (s == null || s.lastChecked == 0) return 'Not checked yet';
   final next = Following.nextCheck(s, now, key: key);
   final left = next?.difference(DateTime.fromMillisecondsSinceEpoch(now));
   final due = left == null
@@ -522,11 +522,11 @@ String channelLine(FollowState? s, int now, {String? key}) {
               ? 'next in ${left.inMinutes + 1} min'
               : 'next in ${left.inHours} h';
   return [
-    s.newest == null ? 'no posts found' : 'last post ${_ago(s.newest! * 1000, now)}',
-    'checked ${_ago(s.at, now)}',
+    s.lastPost == null ? 'no posts found' : 'last post ${_ago(s.lastPost! * 1000, now)}',
+    'checked ${_ago(s.lastChecked, now)}${s.liveAt > s.at ? ' through Redlib' : ''}',
     if (due.isNotEmpty) due,
     '${s.n} saved',
-    if (s.fails > 0) 'failed ${s.fails}× (${s.err ?? 'unknown'})',
+    if (s.failsNow > 0) 'failed ${s.failsNow}× (${s.err ?? 'unknown'})',
   ].join(' · ');
 }
 
