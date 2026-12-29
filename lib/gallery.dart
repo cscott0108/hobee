@@ -755,6 +755,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
   int _noGrow = 0; // auto-loads in a row that added nothing visible; stop after a few until the user scrolls
   int _auto = 0;
   Future<void> _more({bool auto = false, bool tapped = false}) async {
+    // Under another page the grid doesn't update, so it still looks empty here and would load up to [autoLimit]
+    // posts for nothing. Back on screen, [_rebuild] checks the end of the list again and goes on.
+    if (!_active && !tapped) return;
     // Runaway guard: past [autoLimit] posts, more only loads while you're scrolling (or you tap Load more).
     if (!tapped && !_youScrolled && (_all.length >= autoLimit || _cap >= autoLimit)) {
       _gridLog('hold');
