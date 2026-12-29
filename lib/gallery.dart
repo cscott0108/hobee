@@ -956,9 +956,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
           if (isFollowing(effectiveSource())) Following.forceFull(effectiveSource());
           return _refreshTop();
         },
-        child: NotificationListener<UserScrollNotification>(
-          onNotification: (_) {
-            _lastDrag = DateTime.now();
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n is UserScrollNotification) _lastDrag = DateTime.now();
+            if (n is ScrollUpdateNotification && n.depth == 0) Dedupe.scrolled();
             return false;
           },
           child: CustomScrollView(

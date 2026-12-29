@@ -805,6 +805,7 @@ class Following {
     final restDone = _passDone.where((k) => !inTop.contains(k)).length;
     final restCount = ((keep == KeepFresh.all || others.length < mirrorSlice ? others.length : mirrorSlice) - restDone).clamp(0, others.length);
     final pages = [for (final f in top) if (!_passDone.contains(f.key)) f, for (var k = 0; k < restCount; k++) others[(start + k) % others.length]];
+    final readBefore = _passDone.length; // going on with a cut pass: the ring goes on too
     String? nextKey; // the page the next pass starts the rotation at
     var added = 0, inRow = 0, i = 0, requests = 0, slowed = 0;
     final took = Stopwatch()..start(); // for the time-left estimate
@@ -867,6 +868,7 @@ class Following {
           break;
         }
         if (depth > 1 && !rest) deep = true;
+        FollowingRefresher.progress.value = (readBefore + i - 1) / (readBefore + pages.length);
         followingStatus.value = '${once ? '$lead · catching up: $i of ${pages.length} pages through your Redlib' : '$lead · newest posts from a Redlib mirror: $i of ${pages.length}'}'
             '${depth > 1 ? ' (going back, page $depth)' : ''}'
             '${mirrorLeft(done: i - 1, total: pages.length, elapsed: took.elapsed, gap: gap)}';
@@ -1075,10 +1077,12 @@ class Following {
         followingStatus.value = 'Arctic Shift is down (HTTP $down) · $n page${n == 1 ? '' : 's'} wait for it, checked first on the '
             'next refresh';
       } else if (queue.isNotEmpty) {
+        FollowingRefresher.progress.value = checked / total;
         final mins = (queue.length * (gap.inMilliseconds + 1500) / 60000).ceil();
         final again = queue.where((f) => _retried[source]?.contains(f.key) ?? false).length;
         followingStatus.value = 'Checking for newer posts: $checked of $total$fl${again > 0 ? ' · $again to retry' : ''} · ~$mins min left';
       } else if (fill != null && fill.isNotEmpty) {
+        FollowingRefresher.progress.value = 1 - fill.length / total;
         final pages = fillPagesLeft([for (final f in fill) (n: states[f]!.n, pages: filled[f.key] ?? 0)]);
         final mins = (pages * (gap.inMilliseconds + 1500) / 60000).ceil();
         followingStatus.value = 'All $total checked$fl · adding older posts: ${fill.length} to go · up to ~$mins min';
@@ -1283,6 +1287,9 @@ class FollowingRefresher {
 
   static bool running(String source) => _source == source;
 
+  /// How far the running round is (0 to 1), for the ring in the Following page's top bar.
+  static final progress = ValueNotifier<double>(0);
+
   static int _list = 0; // [FollowStore.version] the running round was planned with
 
   static void start(String source, {bool fromStart = false}) {
@@ -1292,6 +1299,7 @@ class FollowingRefresher {
     if (_source == source && (!fromStart || (!Following.forced(source) && _list == FollowStore.version.value))) return;
     final gen = ++_gen;
     _list = FollowStore.version.value;
+    progress.value = 0;
     _source = source;
     () async {
       var first = true;

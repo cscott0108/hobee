@@ -31,13 +31,25 @@ class PostsView extends StatelessWidget {
   }
 }
 
-/// Small spinning ring for a page's top bar while it loads.
+/// Small ring for a page's top bar while it loads: spinning, or filled up to [value].
 class LoadRing extends StatelessWidget {
-  const LoadRing({super.key});
+  final double? value;
+  const LoadRing({super.key, this.value});
   @override
-  Widget build(BuildContext context) => const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 8),
-        child: Center(widthFactor: 1, child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2))),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Center(
+          widthFactor: 1,
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              value: value,
+              backgroundColor: value == null ? null : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.2),
+            ),
+          ),
+        ),
       );
 }
 
@@ -53,13 +65,19 @@ class PageLoadRing extends StatelessWidget {
       );
 }
 
-/// The ring for a Following page while its refresh round runs.
+/// The ring for a Following page while its refresh round runs. It fills up as pages are read: a round takes many
+/// minutes, and a spinning ring redrew the whole screen 60 times a second for all of it (about 70% of a core).
 class FollowingLoadRing extends StatelessWidget {
   final String source;
   const FollowingLoadRing(this.source, {super.key});
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
         valueListenable: FollowingRefresher.active,
-        builder: (_, s, _) => s == source ? const LoadRing(key: Key('following-loading')) : const SizedBox.shrink(),
+        builder: (_, s, _) => s != source
+            ? const SizedBox.shrink()
+            : ValueListenableBuilder(
+                valueListenable: FollowingRefresher.progress,
+                builder: (_, v, _) => LoadRing(key: const Key('following-loading'), value: v.clamp(0.04, 1.0)),
+              ),
       );
 }
