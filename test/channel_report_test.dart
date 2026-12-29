@@ -3,6 +3,7 @@ import 'package:hobee/db.dart';
 import 'package:hobee/following.dart';
 import 'package:hobee/follows.dart';
 import 'package:hobee/follows_ui.dart';
+import 'package:hobee/public_sources.dart' show PublicPage;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -73,5 +74,43 @@ void main() {
     st = await Following.statesOf(pid);
     expect(st['r/gone']!.fails, 0);
     expect(st['r/gone']!.err, isNull);
+  });
+
+  test('a page Redlib has read since is not failing, whatever the archive answered before', () async {
+    final d = await Db.db;
+    for (final t in ['follows', 'profiles', 'posts', 'cursors']) {
+      await d.delete(t);
+    }
+    final pid = await FollowStore.createProfile('Redlib');
+    await FollowStore.add(pid, const [Follow(FollowKind.sub, 'gone')]);
+    final src = followingKey(pid);
+    Following.debugReset();
+    Following.minGap = Following.maxGap = Following.gap = Duration.zero;
+    Following.budget = 10;
+    Following.retryPause = Duration.zero;
+    final page = Following.mirrorPage;
+    final gap = Following.mirrorGap;
+    Following.mirrorGap = Duration.zero;
+    addTearDown(() {
+      Following.retryPause = const Duration(minutes: 2);
+      Following.mirrorPage = page;
+      Following.mirrorGap = gap;
+    });
+    Following.fetchPage = (f, {int? after, int? before, int limit = 100}) async => throw Exception('No response in 20 s (timed out)');
+    await Following.fetchMore(src, now: DateTime.fromMillisecondsSinceEpoch(now));
+    expect(healthOf((await Following.statesOf(pid))['r/gone']!, now), ChannelHealth.failing);
+
+    final newest = ago(const Duration(hours: 1));
+    Following.mirrorPage = (f, after) async => PublicPage([
+          {'id': 'live1', 'title': 't', 'subreddit': f.name, 'author': 'a', 'permalink': '/p', 'created_utc': newest,
+           'url': 'https://i.redd.it/y.jpg', 'post_hint': 'image'},
+        ], null, 'red.example');
+    await Following.mirrorTop(src);
+    final s = (await Following.statesOf(pid))['r/gone']!;
+    expect(healthOf(s, now), ChannelHealth.active);
+    final line = channelLine(s, DateTime.now().millisecondsSinceEpoch);
+    expect(line, contains('through Redlib'));
+    expect(line, isNot(contains('failed')));
+    expect(channelReportCsv(await FollowStore.follows(pid), {'r/gone': s}, now), contains('r/gone,subreddit,active,'));
   });
 }

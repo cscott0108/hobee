@@ -44,6 +44,14 @@ class FollowState {
   int quiet; // checks in a row that found nothing new
   int fails; // checks in a row that failed
   String? err; // why the last failed check failed
+  int liveAt = 0; // when Redlib last read this page, and the newest post it saw (from the pass's own mark, not saved here)
+  int? liveNewest;
+
+  /// For showing: the archive and Redlib together. A page Redlib has read since the archive's last good check isn't
+  /// failing, whatever the archive answered.
+  int get lastChecked => liveAt > at ? liveAt : at;
+  int? get lastPost => (liveNewest ?? 0) > (newest ?? 0) ? liveNewest : newest;
+  int get failsNow => liveAt > at ? 0 : fails;
   FollowState({this.at = 0, this.newest, this.oldest, this.done = false, this.n = 0, this.quiet = 0, this.fails = 0, this.err});
 
   factory FollowState.decode(String? s) {
@@ -182,12 +190,20 @@ class Following {
     final follows = await FollowStore.follows(profile);
     final states = {for (final f in follows) f.key: await _state(src, f)};
     await _planRests(follows, states, DateTime.now().millisecondsSinceEpoch);
+    for (final f in follows) {
+      final read = await _mirrorReadAt(src, f);
+      if (read == null) continue;
+      states[f.key]!
+        ..liveAt = read.millisecondsSinceEpoch
+        ..liveNewest = (await _mirrorMark(src, f))?.top;
+    }
     return states;
   }
 
-  /// When an entry is next due on its own (opening the feed or the background task), or null if never checked.
+  /// When an entry is next due on its own (opening the feed or the background task), or null if never checked (or Arctic Shift is
+  /// off: Redlib's passes take turns instead).
   static DateTime? nextCheck(FollowState s, int nowMs, {String? key}) =>
-      s.at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(dueAt(s, nowMs, key: key));
+      s.at == 0 || archiveOff ? null : DateTime.fromMillisecondsSinceEpoch(dueAt(s, nowMs, key: key));
 
   /// Hour (phone time) when quiet entries are checked; set in Settings, 4 AM by default.
   static final nightHour = ValueNotifier<int>(4);
@@ -1369,9 +1385,9 @@ enum ChannelHealth { unchecked, active, quiet, dead, failing }
 /// Failing: its last 2+ checks failed. Dead: checked, and nothing ever found or its newest post is over
 /// [deadAfter] old. Quiet: newest post over a week old. Active otherwise. Unchecked: never checked yet.
 ChannelHealth healthOf(FollowState s, int nowMs, {Duration deadAfter = const Duration(days: 180)}) {
-  if (s.fails >= 2) return ChannelHealth.failing;
-  if (s.at == 0) return ChannelHealth.unchecked;
-  final n = s.newest;
+  if (s.failsNow >= 2) return ChannelHealth.failing;
+  if (s.lastChecked == 0) return ChannelHealth.unchecked;
+  final n = s.lastPost;
   if (n == null) return s.done ? ChannelHealth.dead : ChannelHealth.unchecked;
   final age = Duration(milliseconds: nowMs - n * 1000);
   if (age > deadAfter) return ChannelHealth.dead;
@@ -1389,8 +1405,8 @@ String channelReportCsv(List<Follow> follows, Map<String, FollowState> states, i
     final s = states[f.key] ?? FollowState();
     rows.add([
       q(f.label), f.kind == FollowKind.sub ? 'subreddit' : 'user', healthOf(s, nowMs).name,
-      _iso(s.newest == null ? null : s.newest! * 1000), _iso(s.at == 0 ? null : s.at),
-      _iso(Following.nextCheck(s, nowMs, key: f.key)?.millisecondsSinceEpoch), s.n, s.fails, q(s.err ?? ''),
+      _iso(s.lastPost == null ? null : s.lastPost! * 1000), _iso(s.lastChecked == 0 ? null : s.lastChecked),
+      _iso(Following.nextCheck(s, nowMs, key: f.key)?.millisecondsSinceEpoch), s.n, s.failsNow, q(s.failsNow == 0 && s.fails > 0 ? '' : s.err ?? ''),
     ].join(','));
   }
   return rows.join('\n');
