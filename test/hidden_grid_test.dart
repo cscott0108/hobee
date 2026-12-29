@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/archive.dart';
 import 'package:hobee/db.dart';
-import 'package:hobee/filters.dart';
 import 'package:hobee/gallery.dart';
 import 'package:hobee/models.dart';
 import 'package:hobee/pace_log.dart';
+import 'package:hobee/source_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
