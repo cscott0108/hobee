@@ -1008,7 +1008,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   onFetchAll: _loadAll,
                   onCancel: () => setState(() => cancel = true),
                   bulkAdded: bulkAdded,
-                  onShowText: () { mediaFilter.value = TypeFilter.just(MediaFilter.text); applyLayout(PostLayout.card); },
+                  onShowText: () { mediaFilter.value = TypeFilter.just(MediaFilter.text); lendTextLayout(); },
                 ),
               ),
             if (_shortSearch || (_matchMore && _matchKey != null))
@@ -1140,7 +1140,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   child: Center(
                     child: FilledButton.tonalIcon(
                       key: const Key('show-text-hits'),
-                      onPressed: () => applyLayout(PostLayout.card),
+                      onPressed: () => lendTextLayout(),
                       icon: const Icon(Icons.article_outlined),
                       label: Text('$_textHits matching text post${_textHits == 1 ? '' : 's'}. Show them', textAlign: TextAlign.center),
                     ),
@@ -1159,7 +1159,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                 onWider: () => searchWider(effectiveSource()),
                 onMore: () => _more(tapped: true),
                 doneChild: _onlyText
-                    ? TextButton.icon(key: const Key('text-layout'), onPressed: () => applyLayout(PostLayout.card), icon: const Icon(Icons.view_agenda_outlined), label: const Text('Text posts show in Card / Compact layout'))
+                    ? TextButton.icon(key: const Key('text-layout'), onPressed: () => lendTextLayout(), icon: const Icon(Icons.view_agenda_outlined), label: const Text('Text posts show in Card / Compact layout'))
                     : Text(entries.isEmpty ? (_all.isEmpty ? (deep ? 'No archived posts' : 'No media here') : (_all.every((p) => p.media.isEmpty) ? 'All posts are text, no media' : 'Nothing matches these filters')) : 'No more posts', textAlign: TextAlign.center),
               ),
             ),

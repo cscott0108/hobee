@@ -398,7 +398,7 @@ Future<void> loadFilterPrefs() async {
   readIds.addAll(sp.getStringList('readIds') ?? []);
   postLayout.value = PostLayout.values[(sp.getInt('postLayout') ?? 3).clamp(0, 3)];
   hideRead.addListener(() => sp.setBool('hideRead', hideRead.value));
-  postLayout.addListener(() => sp.setInt('postLayout', postLayout.value.index));
+  postLayout.addListener(() => sp.setInt('postLayout', (_lentFrom ?? postLayout.value).index));
   _scope = _scopeOf(currentSource.value);
   _loadScope(sp, _scope, dates: true);
   if (dateRange.value != null) rememberRange(currentSource.value, dateRange.value);
@@ -864,9 +864,48 @@ Future<void> showSortSheet(BuildContext context) async {
 final homeTab = ValueNotifier<int>(0);
 
 void applyLayout(PostLayout l) {
+  if (_lentFrom != null) {
+    _endLend();
+    _sp?.setInt('postLayout', l.index); // picked by hand: it stays, also when it's the one lent already
+  }
+  _setLayout(l);
+}
+
+void _setLayout(PostLayout l) {
   postLayout.value = l;
   homeTab.value = l == PostLayout.gallery ? 0 : 1;
 }
+
+PostLayout? _lentFrom; // your own layout, while Card is lent for text posts
+String _lentSource = '';
+
+/// Card, only for reading text posts: your own layout is back once the Text filter (or the search that found them)
+/// is off or another page opens, and it is the one that stays saved.
+void lendTextLayout() {
+  if (postLayout.value != PostLayout.gallery) return;
+  _lentFrom = postLayout.value;
+  _lentSource = currentSource.value;
+  for (final n in <Listenable>[mediaFilter, searchQuery, currentSource]) {
+    n.addListener(_lendChanged);
+  }
+  _setLayout(PostLayout.card);
+}
+
+void _endLend() {
+  _lentFrom = null;
+  for (final n in <Listenable>[mediaFilter, searchQuery, currentSource]) {
+    n.removeListener(_lendChanged);
+  }
+}
+
+// A moment later: a page can change the source while it is being built.
+void _lendChanged() => scheduleMicrotask(() {
+      final back = _lentFrom;
+      if (back == null) return;
+      if (currentSource.value == _lentSource && (textish || searchQuery.value.trim().isNotEmpty)) return;
+      _endLend();
+      _setLayout(back);
+    });
 
 Future<void> showLayoutSheet(BuildContext context) async {
   const items = [
