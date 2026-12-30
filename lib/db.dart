@@ -411,7 +411,27 @@ class Db {
     return rows.isEmpty ? null : _tryPost(rows.first['json'] as String);
   }
 
-  static Future<List<Post>> loadEverything() => _loadChunked('1=1', const [], onePerId: true);
+  /// Rows of the saved posts, each post once, newest first, that hold every one of [terms] somewhere (at most the
+  /// newest [cap]). Nothing is decoded: [postsAt] reads the ones to show.
+  static Future<List<int>> findRows(List<String> terms, {int cap = 20000}) async {
+    final w = List.filled(terms.length, 'instr(lower(json), ?) > 0').join(' AND ');
+    final rows = await (await db).rawQuery(
+        'SELECT MIN(rowid) AS r FROM posts ${terms.isEmpty ? '' : 'WHERE $w '}GROUP BY id ORDER BY MAX(created) DESC LIMIT ?', [...terms, cap]);
+    return [for (final r in rows) r['r'] as int];
+  }
+
+  /// The posts saved in [rowids], in that order.
+  static Future<List<Post>> postsAt(List<int> rowids) async {
+    if (rowids.isEmpty) return const [];
+    final rows = await (await db).rawQuery('SELECT rowid AS r, json FROM posts WHERE rowid IN (${List.filled(rowids.length, '?').join(',')})', rowids);
+    final byRow = {for (final r in rows) r['r'] as int: r['json'] as String};
+    final raw = [for (final id in rowids) ?byRow[id]];
+    return raw.length > 150 ? await compute(_decodeAll, raw) : _decodeAll(raw);
+  }
+
+  /// When the oldest saved post of [source] was made (seconds), or null when it has none.
+  static Future<int?> oldest(String source) async =>
+      (await (await db).rawQuery('SELECT MIN(created) AS c FROM posts WHERE source=?', [source])).first['c'] as int?;
 
   /// Posts of [source] newer than [created] (epoch seconds): the ones that would sit above it at the top.
   static Future<int> countNewer(String source, int created) async {
