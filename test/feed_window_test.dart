@@ -11,7 +11,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 // Card, Slides and Compact on a big list: read in steps like the grid, not all saved posts at once.
 Post post(int i) => Post.fromJson({
-      'id': 'p$i', 'title': 'post number$i', 'subreddit': 'sample_sub', 'author': 'sample_user', 'created_utc': 1700000000 - i,
+      'id': 'p$i', 'title': i == 187 ? 'zebra' : 'post number$i', 'subreddit': 'sample_sub', 'author': 'sample_user', 'created_utc': 1700000000 - i,
       'is_self': true, 'selftext': 'body', 'permalink': '/p$i',
     })!;
 
@@ -63,7 +63,7 @@ void main() {
     expect(shown(), greaterThan(30));
     expect(shown(), lessThan(200));
 
-    searchQuery.value = 'number187';
+    searchQuery.value = 'zebra';
     await settle();
     expect(shown(), 1, reason: 'the search looks through all saved posts');
 
