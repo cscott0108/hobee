@@ -152,11 +152,14 @@ class SubSearch {
         throw PublicFail('Redlib: ${e.why}', e.detail);
       }
       final rows = [for (final d in pg.rows) if ('${d['subreddit']}'.toLowerCase() == sub.toLowerCase()) d];
-      // Posts already saved stay as they are: the archive's copies hold more than a listing's.
-      final have = await Db.savedIds(source, [for (final d in rows) '${d['id']}']);
+      // Posts already saved stay as they are: the archive's copies hold more than a listing's. Except one saved
+      // without its picture or video that the listing has.
+      final ids = [for (final d in rows) '${d['id']}'];
+      final have = await Db.savedIds(source, ids), bare = await Db.savedBare(source, ids);
       final posts = [
         for (final d in rows)
-          if (!have.contains('${d['id']}')) ?Post.fromJson({...d, '_hobee_live': true, '_hobee_src': 'redlib', '_hobee_thin': true}),
+          if (Post.fromJson({...d, '_hobee_live': true, '_hobee_src': 'redlib', '_hobee_thin': true}) case final p?)
+            if (!have.contains(p.id) || (bare.contains(p.id) && p.media.isNotEmpty)) p,
       ];
       await Db.savePosts(source, posts);
       added += posts.length;

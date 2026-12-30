@@ -623,7 +623,9 @@ class Archive {
       await Db.savePosts(source, live);
     } else {
       final known = await Db.liveIds(source);
-      await Db.savePosts(source, live.where((p) => !known.contains(p.id)).toList());
+      // A post saved without its picture or video gets it from the listing.
+      final bare = await Db.savedBare(source, [for (final p in live) p.id]);
+      await Db.savePosts(source, live.where((p) => !known.contains(p.id) || (bare.contains(p.id) && p.media.isNotEmpty)).toList());
     }
     if (!fromStart || after == null) await Db.setCursor(key, next);
     return (live.map((p) => p.id).toSet(), statuses, fromStart && after != null ? false : next == null, rows);

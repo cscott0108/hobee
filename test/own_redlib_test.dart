@@ -74,6 +74,11 @@ void main() {
     expect(video.hls, '$own/hls/abc123/HLSPlaylist.m3u8');
     expect(video.thumb, startsWith('$own/preview/pre/still.jpg'));
 
+    // The one-file form a newer Redlib uses.
+    final packaged = Post.fromJson(Redlib.parse(own, post('ccc333', '<video src="/packaged/abc123/muxed-high.mp4?e=1&#38;s=x"></video>'), '').rows.single)!.media.single;
+    expect(packaged.url, '$own/packaged/abc123/muxed-high.mp4?e=1&s=x');
+    expect(packaged.hls, '$own/hls/abc123/HLSPlaylist.m3u8');
+
     // A public instance's media still goes straight to Reddit.
     rows = Redlib.parse('https://red.example', page, '').rows;
     expect(rows[0]['url'], 'https://i.redd.it/pic1.jpeg');

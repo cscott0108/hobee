@@ -297,7 +297,7 @@ class RedditRss {
 
 class Redlib {
   /// Redlib's media paths that it serves itself, from Reddit's own media servers.
-  static final _proxied = RegExp(r'^/(img|preview|thumb|vid)/');
+  static final _proxied = RegExp(r'^/(img|preview|thumb|vid|packaged|packaged-external)/');
 
   /// The full address of [p] from [base]'s page. Reddit's media goes straight to Reddit, unless [via] (your own
   /// instance with "pictures and videos through it" on), when it stays on the instance.
@@ -311,14 +311,19 @@ class Redlib {
     return via ? '$base/img/$id' : 'https://i.redd.it/$id';
   }
 
+  /// The v.redd.it id in a Redlib video address. Newer Redlibs give most of Reddit's videos as
+  /// `/packaged/ID/muxed-high.mp4?…&e=…&s=…` (one file with sound). That address expires, so the id is what's kept.
+  static final _videoId = RegExp(r'^/(?:vid|packaged)/([A-Za-z0-9]+)/');
+
   static String _abs(String base, String p, {bool via = false}) {
     p = _unhtml(p);
     if (via && _proxied.hasMatch(p)) return '$base$p';
     if (p.startsWith('/img/')) return 'https://i.redd.it/${p.substring(5)}';
     if (p.startsWith('/preview/pre/')) return 'https://preview.redd.it/${p.substring(13)}';
     if (p.startsWith('/preview/external-pre/')) return 'https://external-preview.redd.it/${p.substring(22)}';
-    final v = RegExp(r'^/vid/([A-Za-z0-9]+)/').firstMatch(p);
+    final v = _videoId.firstMatch(p);
     if (v != null) return 'https://v.redd.it/${v.group(1)}';
+    if (p.startsWith('/packaged-external/')) return 'https://external-packaged-media.redd.it/${p.substring(19)}';
     final rg = RegExp(r'^/redgifs/([A-Za-z]+)').firstMatch(p);
     if (rg != null) return 'https://www.redgifs.com/watch/${rg.group(1)!.toLowerCase()}';
     final t = RegExp(r'^/thumb/([a-z])/(.+)$').firstMatch(p);
@@ -367,7 +372,7 @@ class Redlib {
       };
       final mediaEnd = b.indexOf('class="post_score"');
       final mb = mediaEnd > 0 ? b.substring(0, mediaEnd) : b;
-      final vid = RegExp(r'src="(/vid/[^"]+|/redgifs/[^"]+)"').firstMatch(mb)?.group(1);
+      final vid = RegExp(r'src="(/vid/[^"]+|/packaged/[^"]+|/packaged-external/[^"]+|/redgifs/[^"]+)"').firstMatch(mb)?.group(1);
       final poster = RegExp(r'poster="([^"]+)"').firstMatch(mb)?.group(1);
       final img = RegExp(r'href="(/img/[^"]+|/preview/pre/[^"]+)" class="post_media_image').firstMatch(mb)?.group(1) ??
           RegExp(r'src="(/img/[^"]+)"').firstMatch(mb)?.group(1);
@@ -375,8 +380,11 @@ class Redlib {
       final gallery = mb.contains('<span>gallery</span>');
       if (vid != null) {
         _media(d, _abs(base, vid, via: via), poster == null ? null : _abs(base, poster, via: via));
-        final vm = RegExp(r'^/vid/([A-Za-z0-9]+)/').firstMatch(vid);
-        if (via && vm != null) {
+        final vm = _videoId.firstMatch(vid);
+        if (vid.startsWith('/packaged-external/')) {
+          // Reddit's own MP4 copy of a clip from another site.
+          (d['preview'] as Map? ?? (d['preview'] = <String, dynamic>{}))['reddit_video_preview'] = {'fallback_url': d['url']};
+        } else if (via && vm != null) {
           // Played through the instance: its HLS copy (with sound) first, its MP4 as the backup.
           (d['preview'] as Map? ?? (d['preview'] = <String, dynamic>{}))['reddit_video_preview'] = {
             'fallback_url': '$base${_unhtml(vid)}',

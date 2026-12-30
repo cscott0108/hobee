@@ -54,7 +54,7 @@ class Db {
 
   static Future<Database> get db async {
     if (_db != null) return _db!;
-    _db = await openDatabase(p.join(await getDatabasesPath(), Space.dbFile(fileName)), version: 14, onUpgrade: (db, o, n) async {
+    _db = await openDatabase(p.join(await getDatabasesPath(), Space.dbFile(fileName)), version: 15, onUpgrade: (db, o, n) async {
       if (o < 2) await _v2(db);
       if (o < 3) await _v3(db);
       if (o < 4) await _v4(db);
@@ -68,6 +68,7 @@ class Db {
       if (o < 12) await _v12(db);
       if (o < 13) await _v13(db);
       if (o < 14) await _v14(db);
+      if (o < 15) await v15(db);
     }, onCreate: (db, v) async {
       await db.execute('CREATE TABLE posts(source TEXT, id TEXT, created INTEGER, json TEXT, PRIMARY KEY(source,id))');
       await db.execute('CREATE INDEX idx_src_created ON posts(source, created)');
@@ -92,6 +93,13 @@ class Db {
   /// save read every saved post, and everything else waited behind those reads.
   static Future<void> _v14(Database db) async {
     await db.execute('CREATE INDEX IF NOT EXISTS idx_posts_id ON posts(id)');
+  }
+
+  /// v15: videos read through a newer Redlib were saved as text posts. Subreddit pages read their older posts from
+  /// Redlib again as you scroll, which gives those posts their video.
+  @visibleForTesting
+  static Future<void> v15(Database db) async {
+    await db.delete('cursors', where: "source LIKE 'rl|%'");
   }
 
   /// v13: removed posts whose media the host refused or deleted (see RemovedMedia): they show as text posts.
@@ -475,6 +483,20 @@ class Db {
     final d = await db;
     final rows = await d.rawQuery('SELECT id FROM posts WHERE source=? AND id IN (${List.filled(ids.length, '?').join(',')})', [source, ...ids]);
     return {for (final r in rows) r['id'] as String};
+  }
+
+  /// Which of [ids] are saved for [source] without a picture or video.
+  static Future<Set<String>> savedBare(String source, List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final d = await db;
+    final rows = await d.rawQuery('SELECT id, json FROM posts WHERE source=? AND id IN (${List.filled(ids.length, '?').join(',')})', [source, ...ids]);
+    final out = <String>{};
+    for (final r in rows) {
+      try {
+        if (Post.fromJson(Map<String, dynamic>.from(jsonDecode(r['json'] as String) as Map))?.media.isEmpty ?? false) out.add(r['id'] as String);
+      } catch (_) {}
+    }
+    return out;
   }
 
   static Future<Set<String>> thinIds(String source) async {

@@ -83,6 +83,31 @@ void main() {
     expect(await saved(src), {'pin', 'c1', 'c9', 'c5'});
   });
 
+  test('a post saved without its video gets it when the listing has it; other saved posts stay as they are', () async {
+    const s = 'sample_sub6', src = 'sr:$s';
+    pages = {null: PublicPage([row('e1', 500, s), row('e2', 400, s)], 't3_e2', 'x')};
+    await SubSearch.fetchMore(src);
+    pages = {
+      null: PublicPage([
+        {...row('e1', 500, s), 'url': 'https://v.redd.it/abc123'},
+        {...row('e2', 400, s), 'title': 'changed'},
+      ], 't3_e2', 'x'),
+    };
+    await SubSearch.fetchMore(src, fromStart: true);
+    final by = {for (final p in await Db.load(src)) p.id: p};
+    expect(by['e1']!.media, hasLength(1));
+    expect(by['e2']!.title, 't e2');
+    expect(await Db.cursor('rl|$src'), ('t3_e2', false));
+  });
+
+  test('after the update, subreddit pages read their older posts again; other positions stay', () async {
+    await Db.setCursor('rl|sr:sample_sub7', 't3_x');
+    await Db.setCursor('sr:sample_sub7', '123');
+    await Db.v15(await Db.db);
+    expect(await Db.cursor('rl|sr:sample_sub7'), (null, false));
+    expect(await Db.cursor('sr:sample_sub7'), ('123', false));
+  });
+
   test('Arctic Shift on but down: Redlib carries the page; both down shows an error', () async {
     ArchiveConfig.enabled.value = {ArchiveProvider.arcticShift};
     const s = 'sample_sub4', src = 'sr:$s';
