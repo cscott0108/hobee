@@ -744,9 +744,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
   /// Load the next page whenever the end of the list is close: on scroll, and also after a page lands or tiles get
   /// hidden (the list may not fill the screen, so no scroll event would ever come and 'Load more' would sit there).
   void _nearEnd() {
+    if (_onlyText) return; // the grid shows none of them, however many load
     if (!mounted || !sc.hasClients || loading || _dbLoading || (done && !_dbMore && !_capMore) || bulk || error != null || _noGrow >= 5) return;
     if (sc.position.pixels > sc.position.maxScrollExtent - 1200) _more();
   }
+
+  /// Only text, links or documents are asked for, and there are some: they show in Card / Compact, not in the grid.
+  bool get _onlyText => entries.isEmpty && textish && _shown > 0;
 
   void _checkEndSoon() => WidgetsBinding.instance.addPostFrameCallback((_) => _nearEnd());
 
@@ -1145,17 +1149,17 @@ class _GalleryScreenState extends State<GalleryScreen> {
               ),
             SliverToBoxAdapter(
               child: ListFooter(
-                loading: loading || _dbLoading,
-                error: error,
-                done: done && !_dbMore && !_capMore,
+                loading: !_onlyText && (loading || _dbLoading),
+                error: _onlyText ? null : error,
+                done: _onlyText || (done && !_dbMore && !_capMore),
                 empty: entries.isEmpty && _textHits == 0,
                 searching: isSubSearch(effectiveSource()) && Rel.queryText().trim().isNotEmpty,
                 checkedTo: isSubSearch(effectiveSource()) ? oldestLabel(_all) : null,
                 widerLabel: widerQuery(effectiveSource(), searchQuery.value) == null ? null : 'Search all of r/${subParts(effectiveSource()).sub} for "${searchQuery.value.trim()}"',
                 onWider: () => searchWider(effectiveSource()),
                 onMore: () => _more(tapped: true),
-                doneChild: entries.isEmpty && textish && _all.any((p) => p.media.isEmpty)
-                    ? TextButton.icon(onPressed: () => applyLayout(PostLayout.card), icon: const Icon(Icons.view_agenda_outlined), label: const Text('Text posts show in Card / Compact layout'))
+                doneChild: _onlyText
+                    ? TextButton.icon(key: const Key('text-layout'), onPressed: () => applyLayout(PostLayout.card), icon: const Icon(Icons.view_agenda_outlined), label: const Text('Text posts show in Card / Compact layout'))
                     : Text(entries.isEmpty ? (_all.isEmpty ? (deep ? 'No archived posts' : 'No media here') : (_all.every((p) => p.media.isEmpty) ? 'All posts are text, no media' : 'Nothing matches these filters')) : 'No more posts', textAlign: TextAlign.center),
               ),
             ),

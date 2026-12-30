@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobee/archive.dart';
 import 'package:hobee/db.dart';
+import 'package:hobee/filters.dart';
 import 'package:hobee/gallery.dart';
 import 'package:hobee/models.dart';
 import 'package:hobee/pace_log.dart';
@@ -55,6 +56,17 @@ void main() {
     await show(true);
     expect(await grown(), greaterThan(0), reason: 'back on screen it goes on');
 
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 3));
+    expect(t.takeException(), isNull);
+
+    // The Text filter: the grid offers the layout that shows them, instead of an empty page that keeps loading.
+    mediaFilter.value = TypeFilter.just(MediaFilter.text);
+    addTearDown(() => mediaFilter.value = const TypeFilter());
+    await t.runAsync(PaceLog.clear);
+    await show(true);
+    expect(find.byKey(const Key('text-layout')), findsOneWidget);
+    expect(await grown(), 0);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(minutes: 3));
     expect(t.takeException(), isNull);
