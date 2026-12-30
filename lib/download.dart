@@ -87,7 +87,13 @@ class Downloader {
           r.stream.listen(null).cancel().ignore();
           throw Exception('HTTP ${r.statusCode}');
         }
-        await f.writeAsBytes(await r.stream.toBytes());
+        // Straight to the file: a long video held in memory first could be more than the phone allows.
+        final out = f.openWrite();
+        try {
+          await out.addStream(r.stream);
+        } finally {
+          await out.close();
+        }
         return f;
       }
       throw Exception('Too many redirects');
@@ -207,8 +213,7 @@ class Downloader {
   static Future<(File, String, String, bool)> _prepare(MediaItem m) async {
     final ts = DateTime.now().millisecondsSinceEpoch;
     if (m.type == MediaType.video) {
-      final best = m.redditVideo ? await _bestDash(m.url) : null;
-      File video;
+      File? video;
       var src = m.url;
       if (Embeds.needsResolve(src)) {
         try {
@@ -218,12 +223,17 @@ class Downloader {
           src = m.preview!;
         }
       }
-      try {
-        video = await _fetch(best ?? src, 'v_$ts.mp4');
-      } catch (_) {
-        if (best == null) rethrow;
-        video = await _fetch(src, 'v_$ts.mp4');
+      Object? failed;
+      for (final u in await _redditFiles(src)) {
+        try {
+          video = await _fetch(u, 'v_$ts.mp4');
+          break;
+        } catch (e) {
+          // Say what the post's own address answered, not a guessed one.
+          if (failed == null || u == src) failed = e;
+        }
       }
+      if (video == null) throw failed!;
       File out = video;
       if (m.redditVideo) {
         final audio = await _redditAudio(m.url, ts);
@@ -303,34 +313,56 @@ class Downloader {
     throw err ?? Exception('No image to upscale');
   }
 
-  /// Highest-bandwidth video representation from v.redd.it's DASHPlaylist.mpd (fallback_url is not always the top one).
-  static Future<String?> _bestDash(String fallbackUrl) async {
-    final base = fallbackUrl.split('?').first.replaceAll(RegExp(r'/[^/]*$'), '');
+  /// A v.redd.it playlist, or null when it isn't served.
+  static Future<String?> _playlist(String url) async {
     try {
-      final r = await http.get(Uri.parse('$base/DASHPlaylist.mpd')).timeout(const Duration(seconds: 15));
-      if (r.statusCode != 200) return null;
-      return bestDashVideo(r.body, base);
+      final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
+      return r.statusCode == 200 ? r.body : null;
     } catch (_) {
       return null;
     }
   }
 
-  /// Reddit serves audio separately. Try DASHPlaylist.mpd first, then known file names.
-  static Future<File?> _redditAudio(String fallbackUrl, int ts) async {
-    final base = fallbackUrl.split('?').first.replaceAll(RegExp(r'/[^/]*$'), '');
-    final cands = <String>[];
-    try {
-      final r = await http.get(Uri.parse('$base/DASHPlaylist.mpd')).timeout(const Duration(seconds: 20));
-      if (r.statusCode == 200) {
-        final adapt = RegExp(r'<AdaptationSet[^>]*contentType="audio"[\s\S]*?</AdaptationSet>').firstMatch(r.body)?.group(0) ??
-            RegExp(r'<AdaptationSet[^>]*mimeType="audio[\s\S]*?</AdaptationSet>').firstMatch(r.body)?.group(0);
-        if (adapt != null) {
-          final urls = RegExp(r'<BaseURL>([^<]+)</BaseURL>').allMatches(adapt).map((e) => e.group(1)!).toList();
-          cands.addAll(urls.reversed.map((u) => u.startsWith('http') ? u : '$base/$u'));
-        }
+  /// The files of a v.redd.it video, best first: the ones its playlists name (the DASH one, then the HLS one that
+  /// playing uses), then [url]. Newer videos' files are called CMAF_720.mp4, older ones' DASH_720.mp4, and Reddit
+  /// answers 403 to the wrong name; both are guessed when no playlist answers.
+  static Future<List<String>> _redditFiles(String url) async {
+    final base = Embeds.vreddit(url);
+    if (base == null) return [url];
+    final mpd = await _playlist('$base/DASHPlaylist.mpd');
+    final best = mpd == null ? null : bestDashVideo(mpd, base);
+    final hls = await _playlist('$base/HLSPlaylist.m3u8');
+    final named = {?best, if (hls != null) ...hlsFiles(hls, base)};
+    return {
+      ...named,
+      if (url != base) url,
+      if (named.isEmpty)
+        for (final h in const [1080, 720, 480, 360, 220])
+          for (final kind in const ['CMAF', 'DASH']) '$base/${kind}_$h.mp4',
+    }.toList();
+  }
+
+  /// Reddit serves audio separately. The files its playlists name first, then known file names.
+  static Future<File?> _redditAudio(String url, int ts) async {
+    final base = Embeds.vreddit(url);
+    if (base == null) return null;
+    final cands = <String>{};
+    final mpd = await _playlist('$base/DASHPlaylist.mpd');
+    if (mpd != null) {
+      final adapt = RegExp(r'<AdaptationSet[^>]*contentType="audio"[\s\S]*?</AdaptationSet>').firstMatch(mpd)?.group(0) ??
+          RegExp(r'<AdaptationSet[^>]*mimeType="audio[\s\S]*?</AdaptationSet>').firstMatch(mpd)?.group(0);
+      if (adapt != null) {
+        final urls = RegExp(r'<BaseURL>([^<]+)</BaseURL>').allMatches(adapt).map((e) => e.group(1)!).toList();
+        cands.addAll(urls.reversed.map((u) => u.startsWith('http') ? u : '$base/$u'));
       }
-    } catch (_) {}
-    cands.addAll(['$base/DASH_AUDIO_128.mp4', '$base/DASH_AUDIO_64.mp4', '$base/DASH_audio.mp4', '$base/audio']);
+    }
+    if (cands.isEmpty) {
+      final hls = await _playlist('$base/HLSPlaylist.m3u8');
+      if (hls != null) cands.addAll(hlsFiles(hls, base, audio: true));
+    }
+    cands.addAll([
+      for (final f in const ['CMAF_AUDIO_128.mp4', 'CMAF_AUDIO_64.mp4', 'DASH_AUDIO_128.mp4', 'DASH_AUDIO_64.mp4', 'DASH_audio.mp4', 'audio']) '$base/$f',
+    ]);
     for (final c in cands) {
       try {
         return await _fetch(c, 'a_$ts.mp4');
@@ -353,6 +385,17 @@ String? bestDashVideo(String mpd, String base) {
     }
   }
   return best;
+}
+
+/// The video files (or, with [audio], the sound files) a v.redd.it HLS master playlist [m3u8] names, best first.
+/// `CMAF_720.m3u8` plays CMAF_720.mp4; an older video's `HLS_720.m3u8` has its MP4 at DASH_720.mp4.
+List<String> hlsFiles(String m3u8, String base, {bool audio = false}) {
+  final found = <(int, String)>[];
+  for (final m in RegExp(audio ? r'\b((?:CMAF|HLS)_AUDIO_(\d+))\.m3u8' : r'^((?:CMAF|HLS)_(\d+))\.m3u8', multiLine: true).allMatches(m3u8)) {
+    found.add((int.parse(m.group(2)!), '$base/${m.group(1)!.replaceFirst('HLS_', 'DASH_')}.mp4'));
+  }
+  found.sort((a, b) => b.$1.compareTo(a.$1));
+  return {for (final f in found) f.$2}.toList();
 }
 
 /// A video that only plays on its own site: there is no file to save.
