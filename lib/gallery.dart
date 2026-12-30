@@ -390,7 +390,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final (_, d) = await Db.cursor(src);
     if (!mounted || src != effectiveSource()) return;
     setState(() => done = d);
-    if (entries.isEmpty) {
+    if (entries.isEmpty && !_onlyText) {
       await _more();
     } else {
       // Following read this page's newest posts a moment ago (they were copied in above): no need to ask again.
