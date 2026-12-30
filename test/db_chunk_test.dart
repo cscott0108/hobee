@@ -45,11 +45,15 @@ void main() {
     expect(await Db.postAt(999999), isNull);
   });
 
-  test('loadEverything returns each post once across sources', () async {
+  test('findRows gives each post once across sources, newest first, and postsAt reads them in that order', () async {
     await Db.savePosts('s1', [post('a', 1), post('b', 2), post('c', 3)]);
     await Db.savePosts('s2', [post('b', 2), post('d', 4)]);
-    final ps = await Db.loadEverything();
-    expect([for (final p in ps) p.id], ['d', 'c', 'b', 'a']);
+    Future<List<String>> ids(List<String> terms) async => [for (final p in await Db.postsAt(await Db.findRows(terms))) p.id];
+    expect(await ids(const []), ['d', 'c', 'b', 'a']);
+    expect(await ids(const ['i.redd.it/c']), ['c']);
+    expect(await ids(const ['i.redd.it/c', 'no such word']), isEmpty);
+    expect(await Db.oldest('s2'), 2);
+    expect(await Db.oldest('none'), isNull);
   });
 
   test('live and thin ids are found without reading every post into memory', () async {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'sub_users.dart';
@@ -441,6 +442,10 @@ class _PhotoMatchScreenState extends State<PhotoMatchScreen> {
   }
 }
 
+class _Stop implements Exception {
+  const _Stop();
+}
+
 /// Offline search over every post saved on the phone (all feeds, subs, users and Deep Searches).
 class CacheSearchScreen extends StatefulWidget {
   const CacheSearchScreen({super.key});
@@ -453,7 +458,15 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
   static MediaFilter? _kind;
   static final Set<PostStatus> _status = {};
   final c = TextEditingController(text: _q);
-  List<Post>? all;
+  // The database finds the matches; they are read [_step] at a time as you scroll. Every saved post at once is
+  // over 1 GB on a big Following list.
+  static const _step = 500, _perPull = 3000, _enough = 40;
+  final sc = ScrollController();
+  List<Post>? all; // read so far and matching the words, null while the first ones are read
+  List<int> _rows = const [];
+  int _next = 0;
+  bool _busy = false, _again = false, _close = false;
+  bool get _hasMore => _next < _rows.length;
   List<Post> shown = [];
   Map<Object, int> counts = {};
   List<String> terms = [];
@@ -462,17 +475,103 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
   @override
   void initState() {
     super.initState();
-    Db.loadEverything().then((a) {
-      if (!mounted) return;
-      all = a;
-      _apply();
+    sc.addListener(() {
+      if (sc.position.pixels > sc.position.maxScrollExtent - 800) _more();
     });
+    _search();
+  }
+
+  /// Finds the posts for the words typed. One search at a time: typing on meanwhile starts one more after it.
+  Future<void> _search() async {
+    if (_busy) {
+      _again = true;
+      return;
+    }
+    _busy = true;
+    try {
+      do {
+        _again = false;
+        final t = queryTerms(_q);
+        setState(() { all = null; shown = []; counts = {}; _close = false; });
+        // Saved posts hold the plain user name, without its u/.
+        _rows = await Db.findRows([for (final w in t) w.startsWith('u/') ? w.substring(2) : w]);
+        _next = 0;
+        if (!mounted || _again) continue;
+        final got = <Post>[];
+        await _read(got, t);
+        if (!mounted || _again) continue;
+        if (got.isEmpty && t.any((w) => w.length >= 4)) {
+          setState(() => _close = true);
+          await _closeSpellings(got, t);
+          if (!mounted || _again) continue;
+        }
+        all = got;
+        _apply();
+      } while (mounted && _again);
+    } finally {
+      _busy = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  /// Reads on until there are enough posts to show for the chips picked, or [_perPull] were read.
+  Future<void> _read(List<Post> into, List<String> t) async {
+    final stop = _next + _perPull;
+    var n = 0;
+    while (_hasMore && _next < stop && n < _enough && mounted && !_again) {
+      final to = min(_next + _step, _rows.length);
+      final part = await Db.postsAt(_rows.sublist(_next, to));
+      _next = to;
+      for (final p in part) {
+        if (!textMatches(p, t)) continue;
+        into.add(p);
+        if (_kindOk(p, _kind) && (_status.isEmpty || _status.contains(statusOf(p)))) n++;
+      }
+    }
+  }
+
+  /// Nothing has the exact words: posts with a word one letter off, a chunk of the saved posts at a time.
+  Future<void> _closeSpellings(List<Post> into, List<String> t) async {
+    try {
+      await Db.eachPostChunk((chunk) async {
+        if (!mounted || _again) throw const _Stop();
+        for (final (_, p) in chunk) {
+          if (textMatches(p, t)) into.add(p);
+        }
+        if (into.length >= _perPull) throw const _Stop();
+      });
+    } on _Stop {
+      // enough found, or another search was typed
+    }
+    into.sort((a, b) => b.created.compareTo(a.created));
+  }
+
+  Future<void> _more() async {
+    final a = all;
+    if (a == null || _busy || !_hasMore) return;
+    _busy = true;
+    setState(() {});
+    try {
+      await _read(a, queryTerms(_q));
+    } finally {
+      _busy = false;
+    }
+    if (!mounted) return;
+    if (_again) return _search();
+    _apply();
+  }
+
+  /// Another chip: what's read may hold too few of that kind.
+  void _pick() {
+    _apply();
+    if (shown.length < _enough) _more();
   }
 
   @override
   void dispose() {
     _t?.cancel();
     c.dispose();
+    sc.dispose();
     super.dispose();
   }
 
@@ -485,7 +584,6 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
     final cnt = <Object, int>{};
     final out = <Post>[];
     for (final p in a) {
-      if (!textMatches(p, terms)) continue;
       final st = statusOf(p);
       final sOk = _status.isEmpty || _status.contains(st);
       if (sOk) {
@@ -503,7 +601,7 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    String n(Object k) => all == null ? '' : ' ${counts[k] ?? 0}';
+    String n(Object k) => all == null ? '' : ' ${counts[k] ?? 0}${_hasMore ? '+' : ''}';
     final any = _q.isNotEmpty || _kind != null || _status.isNotEmpty;
     return DecoratedBox(
       decoration: pageBackground(context),
@@ -519,9 +617,9 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
             onChanged: (v) {
               setState(() {});
               _t?.cancel();
-              _t = Timer(const Duration(milliseconds: 100), () { _q = v.trim(); _apply(); });
+              _t = Timer(const Duration(milliseconds: 400), () { _q = v.trim(); _search(); });
             },
-            onClear: () { _t?.cancel(); c.clear(); _q = ''; _apply(); },
+            onClear: () { _t?.cancel(); c.clear(); _q = ''; _search(); },
           ),
           actions: [
             IconButton(icon: const Icon(Icons.image_search), tooltip: 'Find this photo', onPressed: () => findPhotoFromPicker(context)),
@@ -532,7 +630,7 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
                 _q = '';
                 _kind = null;
                 _status.clear();
-                _apply();
+                _search();
               }),
           ],
           bottom: PreferredSize(
@@ -542,7 +640,7 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
               child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), children: [
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(label: Text('Everything${n('any')}'), showCheckmark: false, visualDensity: VisualDensity.compact, selected: _kind == null, onSelected: (_) { _kind = null; _apply(); }),
+                  child: ChoiceChip(label: Text('Everything${n('any')}'), showCheckmark: false, visualDensity: VisualDensity.compact, selected: _kind == null, onSelected: (_) { _kind = null; _pick(); }),
                 ),
                 for (final f in MediaFilter.values)
                   Padding(
@@ -553,7 +651,7 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
                       showCheckmark: false,
                       visualDensity: VisualDensity.compact,
                       selected: _kind == f,
-                      onSelected: (_) { _kind = f; _apply(); },
+                      onSelected: (_) { _kind = f; _pick(); },
                     ),
                   ),
                 for (final st in PostStatus.values)
@@ -563,7 +661,7 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
                       label: Text('${statusLabels[st]}${n(st)}'),
                       visualDensity: VisualDensity.compact,
                       selected: _status.contains(st),
-                      onSelected: (v) { v ? _status.add(st) : _status.remove(st); _apply(); },
+                      onSelected: (v) { v ? _status.add(st) : _status.remove(st); _pick(); },
                     ),
                   ),
               ]),
@@ -571,21 +669,29 @@ class _CacheSearchScreenState extends State<CacheSearchScreen> {
           ),
         ),
         body: all == null
-            ? const Center(child: CircularProgressIndicator())
+            ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const CircularProgressIndicator(),
+                if (_close) const Padding(padding: EdgeInsets.all(12), child: Text('No exact match. Trying close spellings…')),
+              ]))
             : shown.isEmpty
                 ? Center(child: Padding(
                     padding: const EdgeInsets.all(32),
-                    child: Text(all!.isEmpty ? 'Nothing saved yet. Browse a bit first' : 'Nothing matches. Try fewer words', textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
+                    child: _hasMore ? _moreButton() : Text(all!.isEmpty && _q.isEmpty ? 'Nothing saved yet. Browse a bit first' : 'Nothing matches. Try fewer words', textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
                   ))
                 : ListView.builder(
                     padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 8),
-                    itemCount: shown.length,
+                    controller: sc,
+                    itemCount: shown.length + (_hasMore ? 1 : 0),
                     itemExtent: 84,
-                    itemBuilder: (_, i) => _row(shown[i], cs),
+                    itemBuilder: (_, i) => i == shown.length ? Center(child: _moreButton()) : _row(shown[i], cs),
                   ),
       ),
     );
   }
+
+  Widget _moreButton() => _busy
+      ? const CircularProgressIndicator()
+      : TextButton(key: const Key('saved-more'), onPressed: _more, child: const Text('Look through older posts'));
 
   Widget _row(Post p, ColorScheme cs) {
     final m = p.media.isNotEmpty ? p.media.first : null;

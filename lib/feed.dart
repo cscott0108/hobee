@@ -294,7 +294,6 @@ class _FeedScreenState extends State<FeedScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final deep = isDeep(effectiveSource());
-    final pad = bodyPadding(context, h: 0, v: 4);
     _status?.fit(context);
     // Rebuilt as the loading bar drops down, so the top bar and the list's top padding grow with it.
     return ListenableBuilder(listenable: Listenable.merge([_status]), builder: (_, _) => Scaffold(
@@ -323,11 +322,13 @@ class _FeedScreenState extends State<FeedScreen> {
         ],
         bottom: SourceAndFilterBar(sources: widget.sources, status: _status),
       ),
-      body: RefreshIndicator(
+      // Measured inside the Scaffold, where the search and filter rows count as part of the top bar: measured outside,
+      // the first posts and the page's own chips sat behind them.
+      body: Builder(builder: (context) => RefreshIndicator(
         onRefresh: _refresh,
         child: postLayout.value == PostLayout.slides ? _slides(cs) : ListView.builder(
           controller: sc,
-          padding: pad,
+          padding: bodyPadding(context, h: 0, v: 4),
           itemCount: posts.length + 1 + (deep || widget.header != null || widget.statusSource != null ? 1 : 0),
           itemBuilder: (_, i0) {
             final top = deep || widget.header != null || widget.statusSource != null;
@@ -431,7 +432,7 @@ class _FeedScreenState extends State<FeedScreen> {
             );
           },
         ),
-      ),
+      )),
     ));
   }
 

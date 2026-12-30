@@ -566,8 +566,7 @@ Future<String?> pageUntil(String src, DateTime start, void Function(int pages, D
   var pages = 0;
   try {
     while (effectiveSource() == src) {
-      final posts = await Db.load(src);
-      final oldest = posts.isEmpty ? null : posts.map((p) => p.created).reduce((a, b) => a < b ? a : b);
+      final oldest = await Db.oldest(src);
       final od = oldest == null ? null : DateTime.fromMillisecondsSinceEpoch(oldest * 1000);
       prog(pages, od);
       if (od != null && od.isBefore(start)) return null;
