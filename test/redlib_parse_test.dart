@@ -76,6 +76,25 @@ void main() {
     expect(posts[3].media.first.aspect, isNull, reason: 'no size given: square, as before');
   });
 
+  test('videos a newer Redlib gives as one packaged file are videos, by their lasting address', () {
+    // Nachtalb/redlib, templates/utils.html and src/utils.rs (format_url).
+    String video(String src) => '<video class="post_media_video short" src="$src" width="1920" height="1080" '
+        'style="--w: 1920; --h: 1080" poster="/preview/external-pre/still.png?width=640&#38;s=x" preload="none" controls ><a href=$src>Video</a></video>';
+    final html = [
+      post('mmm333', '', video('/packaged/abc123/muxed-high.mp4?m=DASHPlaylist.mpd&#38;v=1&#38;e=1793271600&#38;s=x')),
+      post('nnn444', '', video('/packaged-external/t3_nnn444/3p/streamable/y/video.mp4?v=1&#38;s=x')),
+      post('ooo555', '', video('/vid/def456/CMAF/720.mp4')),
+    ].join('\n');
+    final media = [for (final r in Redlib.parse('https://redlib.example', html, '').rows) Post.fromJson(r)!.media.single];
+    expect(media.map((m) => m.type), everyElement(MediaType.video));
+    expect(media[0].url, startsWith('https://v.redd.it/abc123/'), reason: 'the packaged address expires');
+    expect(media[0].hls, 'https://v.redd.it/abc123/HLSPlaylist.m3u8');
+    expect(media[0].redditVideo, isTrue);
+    expect(media[0].aspect, closeTo(1920 / 1080, 1e-9));
+    expect(media[1].url, 'https://external-packaged-media.redd.it/t3_nnn444/3p/streamable/y/video.mp4?v=1&s=x');
+    expect(media[2].url, startsWith('https://v.redd.it/def456/'));
+  });
+
   test('keeps Redlib\'s 18+ mark, so "Hide 18+ posts" works on posts read through Redlib', () {
     final media = '<a href="/img/pic1.jpeg" class="post_media_image short"><img alt="Post image" src="/img/pic1.jpeg"/></a>';
     final html = [
