@@ -128,27 +128,124 @@ class _FeedScreenState extends State<FeedScreen> {
   void _folSaved() {
     if (!mounted || !isFollowing(effectiveSource())) return;
     if (!_folScreen.run(_folSaved)) return; // nobody sees the list: reload it once, on return
-    _folT ??= Timer(const Duration(milliseconds: 1500), () {
+    _folT ??= Timer(Duration(milliseconds: _count > Db.windowMin ? 4000 : 1500), () {
       _folT = null;
-      if (mounted) _load();
+      if (!mounted) return;
+      if (_job != null) return _folSaved(); // still reading: reload after that, not on top of it
+      _load();
     });
+  }
+
+  // Big lists are read the way the grid reads them: the newest [Db.windowStep] posts, then the next ones from the
+  // database as you scroll. Reading all of a Following list, again for every batch an update saved, took over 1 GB
+  // of memory and made everything stutter.
+  static const _matchStep = 2000, _autoLimit = 3000;
+  bool _dbMore = false;
+  int _count = 0, _matchCap = _matchStep;
+  String? _allSrc, _readKey;
+  Future<void>? _job;
+
+  /// What a big list is searched for by the database (null: no search or dates, or a search too short for that).
+  String? get _wantKey => _count > Db.windowMin && (dateRange.value != null || (Rel.queryText().trim().isNotEmpty && dbSearchUsable(Rel.queryText())))
+      ? '${Rel.queryText()}|${dateRange.value}'
+      : null;
+
+  /// Reads the posts to show, one read at a time; [grow] adds the next ones below.
+  Future<void> _fromDb({bool grow = false}) {
+    final before = _job;
+    late final Future<void> mine;
+    mine = () async {
+      if (before != null) await before.catchError((_) {});
+      await _read(grow);
+    }().whenComplete(() {
+      if (!identical(_job, mine)) return;
+      _job = null;
+      if (mounted) setState(() {});
+    });
+    return _job = mine;
+  }
+
+  Future<void> _read(bool grow) async {
+    final src = effectiveSource();
+    _count = await Db.count(src);
+    final key = _wantKey;
+    final same = src == _allSrc && key == _readKey;
+    final (kind, limit) = Db.windowRead(count: _count, shown: _all.length, sameWindow: same, needAll: key != null, grow: grow);
+    List<Post> all, fresh;
+    var more = false;
+    if (key != null) {
+      final q = dbSearch(Rel.queryText());
+      final r = dateRange.value;
+      final cap = !same ? _matchStep : (grow ? _matchCap + _matchStep : _matchCap);
+      (all, more) = await Db.loadMatchingCapped(src,
+          anyOf: q.anyOf, author: q.author, sub: q.sub,
+          from: r == null ? null : r.start.millisecondsSinceEpoch ~/ 1000,
+          to: r == null ? null : r.end.add(const Duration(days: 1)).millisecondsSinceEpoch ~/ 1000,
+          cap: cap);
+      _matchCap = cap;
+      fresh = all;
+    } else {
+      switch (kind) {
+        case WindowRead.all:
+          all = fresh = await Db.load(src);
+        case WindowRead.next:
+          fresh = await Db.loadPage(src, limit: limit, created: _all.last.created, id: _all.last.id);
+          all = [..._all, ...fresh];
+          more = fresh.length == limit;
+        case WindowRead.window:
+          all = fresh = await Db.loadPage(src, limit: limit);
+          more = all.length < _count;
+      }
+    }
+    await Dedupe.warm(fresh);
+    final (_, d) = await Db.cursor(src);
+    if (!mounted || src != effectiveSource()) return;
+    setState(() {
+      _all = all;
+      _allSrc = src;
+      _readKey = key;
+      _dbMore = more;
+      done = d;
+      posts = _filter(all);
+    });
+  }
+
+  /// Too few posts to scroll (a filter hides most of them): look further down the saved ones.
+  void _fill() {
+    if (!mounted || !_active || !_dbMore || _job != null || posts.length >= 30 || _all.length >= _autoLimit) return;
+    _more();
   }
 
   Future<void> _load() async {
     if (!_active) return;
     final src = effectiveSource();
     _loaded = src;
-    final p = await Db.load(src);
-    await Dedupe.warm(p);
-    final (_, d) = await Db.cursor(src);
-    if (src != effectiveSource()) return;
-    if (mounted) setState(() { _all = p; posts = _filter(p); done = d; error = null; });
-    if (p.isEmpty) _more();
+    if (_allSrc != src) {
+      // Another page's posts: nothing of theirs stays while this one's are read.
+      _all = [];
+      posts = [];
+      _dbMore = false;
+    }
+    final reading = _fromDb();
+    // Shows the spinner. Called while the page is still being built (initState), it is drawn that way anyway.
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _job != null) setState(() {}); });
+    await reading;
+    if (!mounted || src != effectiveSource()) return;
+    setState(() => error = null);
+    if (_wantKey != _readKey) return _load(); // searched for something else meanwhile
+    if (_all.isEmpty && _readKey == null) { _more(); } else { _fill(); }
   }
 
   int _bg = 0;
   DateTime _bgStart = DateTime.now();
   Future<void> _more({bool auto = false}) async {
+    if (_dbMore) {
+      // Saved posts first: the next ones from the database.
+      if (_job != null) return;
+      await _fromDb(grow: true);
+      _fill();
+      return;
+    }
     if (loading || done) return;
     if (!auto) { _bg = 0; _bgStart = DateTime.now(); }
     setState(() { loading = true; error = null; });
@@ -156,10 +253,8 @@ class _FeedScreenState extends State<FeedScreen> {
     var switched = false;
     try {
       await Api.fetchMore(src).timeout(const Duration(seconds: 120), onTimeout: () => throw TimeoutException('No response in 2 minutes, tap Retry'));
-      final (_, d) = await Db.cursor(src);
-      final p = await Db.load(src);
-      if (src == effectiveSource()) { _all = p; posts = _filter(p); done = d; }
-      else { switched = true; }
+      if (src == effectiveSource()) { await _fromDb(); }
+      if (src != effectiveSource()) switched = true;
     } catch (e) {
       if (src == effectiveSource()) error = 'Couldn\'t load more: ${'$e'.replaceFirst('Exception: ', '')}';
     } finally {
@@ -186,8 +281,13 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   void _apply() {
-    if (!_active) return;
-    if (mounted) setState(() => posts = _filter(_all));
+    if (!_active || !mounted) return;
+    if (_job == null && _allSrc == effectiveSource() && _wantKey != _readKey) {
+      _load(); // a search or dates look through the whole list, not just the posts read so far
+      return;
+    }
+    setState(() => posts = _filter(_all));
+    _fill();
   }
 
   @override
@@ -246,9 +346,9 @@ class _FeedScreenState extends State<FeedScreen> {
             final i = top ? i0 - 1 : i0;
             if (i == posts.length) {
               return ListFooter(
-                loading: loading,
+                loading: loading || _job != null,
                 error: error,
-                done: done,
+                done: done && !_dbMore,
                 empty: posts.isEmpty,
                 searching: isSubSearch(effectiveSource()) && Rel.queryText().trim().isNotEmpty,
                 checkedTo: isSubSearch(effectiveSource()) ? oldestLabel(_all) : null,
@@ -388,7 +488,7 @@ class _FeedScreenState extends State<FeedScreen> {
   Widget _slides(ColorScheme cs) {
     final posts = this.posts.where((p) => p.media.isNotEmpty).toList();
     if (posts.isEmpty) {
-      return ListView(children: [Padding(padding: const EdgeInsets.all(48), child: Center(child: loading ? const CircularProgressIndicator() : const Text('Nothing here')))]);
+      return ListView(children: [Padding(padding: const EdgeInsets.all(48), child: Center(child: loading || _job != null ? const CircularProgressIndicator() : const Text('Nothing here')))]);
     }
     return PageView.builder(
       controller: pc,
