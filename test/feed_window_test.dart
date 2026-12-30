@@ -57,6 +57,8 @@ void main() {
 
     await settle();
     expect(shown(), 30, reason: 'enough to scroll, not all 200');
+    expect(t.getTopLeft(find.byType(ListTile).first).dy, greaterThanOrEqualTo(t.getBottomLeft(find.byType(AppBar)).dy),
+        reason: 'the first post sat behind the search and filter rows');
 
     await t.drag(list, const Offset(0, -4000));
     await settle();
