@@ -1,3 +1,4 @@
+import 'public_sources.dart' show Redlib;
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -247,6 +248,12 @@ String loadStatusLine({
   if (busy) return '${following ? (followingLine ?? 'Updating…') : 'Loading posts…'} · $counts';
   final ct = check == null ? '' : checkText(check, now: now);
   final tail = ct.isEmpty ? '' : ' · $ct';
+  // Your Redlib's link was down at the last check: say that and what to do, not just "Check failed". On Following the
+  // line of a later round, which didn't ask Redlib again, would hide it.
+  final why = check != null && check.failedLast ? (check.why ?? '').toLowerCase() : '';
+  if (why.contains(Redlib.notConnected) && !(following && (followingLine ?? '').contains('Secure path not connected'))) {
+    return 'Secure path not connected · open SecuRDP · $counts$tail';
+  }
   if (following && stoppedLine(followingLine)) return '$followingLine · $counts$tail';
   if (check != null && check.failedLast) return 'Check failed · $counts$tail';
   final age = newer > 0 && newest > 0 ? shortAge(newest, now: now) : '';

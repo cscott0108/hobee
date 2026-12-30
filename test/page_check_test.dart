@@ -64,6 +64,14 @@ void main() {
     expect(loadStatusLine(following: true, busy: false, followingLine: 'Update stopped (timed out) · pull down to retry', newer: 2, older: 0, check: failed, now: now),
         'Update stopped (timed out) · pull down to retry · +2 newer · +0 older · last success 1h ago · failed just now');
     expect(loadStatusLine(following: false, busy: true, newer: 0, older: 0, check: failed, now: now), 'Loading posts… · +0 newer · +0 older');
+
+    // Your Redlib's link is down: both bars say so, also after a later Following round that didn't ask Redlib.
+    const down = 'Secure path not connected · open SecuRDP · +0 newer · +0 older · last success 1h ago · failed just now';
+    for (final why in ['Redlib: secure path not connected', 'Arctic Shift is off · Secure path not connected · open SecuRDP']) {
+      final r = CheckRecord(ok: ok.ok, fail: now.millisecondsSinceEpoch, why: why);
+      expect(loadStatusLine(following: false, busy: false, newer: 0, older: 0, check: r, now: now), down);
+      expect(loadStatusLine(following: true, busy: false, followingLine: 'Arctic Shift is off (Settings) · newest posts through your Redlib', newer: 0, older: 0, check: r, now: now), down);
+    }
   });
 
   test('a followed page counts as checked for 15 minutes after a Redlib pass read it', () async {
